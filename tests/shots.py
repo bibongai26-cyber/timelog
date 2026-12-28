@@ -16,8 +16,11 @@ async def go():
         h=ps[0];
         for p,d in zip(ps,ds):await p.screenshot(path=O+f'{d}_home.png');await p.click('text=설정');await p.wait_for_timeout(150);await p.screenshot(path=O+f'{d}_dev.png');await p.click('text=닫기')
         await h.click('text=방 만들기');await W(h,"S&&S.phase==='lobby'");code=await h.evaluate('S.code')
-        for p in ps[1:]:await p.click('text=방 들어가기');await p.fill('#cd',code);await p.click('text=들어가기');await W(p,'S')
-        await W(h,'S.seats.length===4');await h.evaluate("op({t:'set',al:1})")
+        for i,p in enumerate(ps[1:]):
+            await p.click('text=방 들어가기')
+            if i==0:await p.set_viewport_size({'width':412,'height':780});await p.wait_for_timeout(300);await p.fill('#cd','4826');await p.screenshot(path=O+'g_join.png');await p.set_viewport_size({'width':DEV['s7L'][0],'height':DEV['s7L'][1]});await p.wait_for_timeout(300)
+            await p.fill('#cd',code);await p.click('text=들어가기');await W(p,'S')
+        await W(h,'S.seats.length===4');await h.evaluate("op({t:'set',al:1,tm:0});$('#toast').innerHTML='';$('.code').textContent='4826'");await h.screenshot(path=O+'g_lobby.png',full_page=True);await h.click('text=사건 설정');await h.screenshot(path=O+'g_cfg.png');await h.click('text=닫기');await h.evaluate("op({t:'set',tm:1})")
         await h.evaluate("op({t:'set',al:6});op({t:'set',seed:%d})"%SEED)
         await h.wait_for_timeout(300);await h.evaluate("$('#toast').innerHTML=''")
         for p,d in zip(ps,ds):await p.screenshot(path=O+f'{d}_lobby.png',full_page=True);print(d,'lobby',await p.evaluate(CHK))
@@ -28,6 +31,7 @@ async def go():
         for p in ps:await W(p,"S.phase==='play'")
         print('계획',await h.evaluate("theCase().plan.join('')+' '+theCase().title"),[await p.evaluate("theCase().seats[NET.me].logs.map(i=>theCase().logs[i].kind).join()") for p in ps])
         for p,d in zip(ps,ds):await p.screenshot(path=O+f'{d}_log0.png')
+        await h.evaluate("setOff(String(theCase().seats[0].logs[0]),16);ACT.lock(theCase().seats[0].logs[0])");await h.locator('.dial').first.screenshot(path=O+'g_dial.png');await h.evaluate("ACT.lock(theCase().seats[0].logs[0])")
         for p,d in zip(ps,ds):
             await p.evaluate(SOLVE,True);await p.evaluate("theCase().logs.forEach(l=>l.e.forEach(e=>{}))")
             for x in await p.locator('text=모두 올리기').all():await x.click()
