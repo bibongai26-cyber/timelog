@@ -37,7 +37,7 @@ async def go():
             await p.evaluate(SOLVE,True);await p.evaluate("theCase().logs.forEach(l=>l.e.forEach(e=>{}))")
             for x in await p.locator('text=모두 올리기').all():await x.click()
         await h.wait_for_timeout(400)
-        await h.evaluate("for(const x of theCase().say)apply(0,{t:'mark',l:[{id:'y'+x.p+'/y',s:x.s,p:x.p,r:x.r,k:'say'}]})")
+        await h.evaluate("for(const x of theCase().say)apply(0,{t:'mark',l:[{id:'y'+x.p+'/y',s:x.s,p:x.p,r:x.r,k:'say'}]});apply(0,{t:'mark',l:[{id:'n1/n',s:4,p:1,r:-1,k:'memo',n:'카드만 있었을지도'}]})")
         await h.evaluate("S.tws[0].at=0;S.ltw;S.tws[0].t=3");
         for p in ps:await W(p,'!!S.ix')
         for p in ps:await p.evaluate("$('#toast').innerHTML=''")

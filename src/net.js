@@ -1,5 +1,5 @@
 /* 방장 기기가 진행 상태(S)를 관리하고, 나머지 기기는 명령만 보냅니다. */
-const PFX='tls1-',VER=4; // VER: 기기끼리 같은 판의 게임인지 확인. 규칙이나 생성기를 바꾸면 올릴 것
+const PFX='tls1-',VER=5; // VER: 기기끼리 같은 판의 게임인지 확인. 규칙이나 생성기를 바꾸면 올릴 것
 const LS={g(k,d){try{const v=localStorage.getItem('tls-'+k);return v===null?d:JSON.parse(v)}catch(_){return d}},s(k,v){try{localStorage.setItem('tls-'+k,JSON.stringify(v))}catch(_){}},d(k){try{localStorage.removeItem('tls-'+k)}catch(_){}}};
 const NET={mode:'',peer:null,conn:null,conns:new Map(),code:'',me:-1,rx:0,down:false,gen:0};
 let S=null,RXAT=0; // S: 공유 상태, RXAT: S.el을 받은 내 기기 시각
@@ -17,7 +17,8 @@ const CFG={
  rc:{n:'기록 복원 비용',d:1,o:[[0,'없음'],[1,'1분'],[2,'2분'],[3,'3분']]},
  cc:{n:'시계 감정 비용',d:2,o:[[0,'없음'],[1,'1분'],[2,'2분'],[4,'4분']]},
  hc:{n:'힌트 비용',d:2,o:[[0,'없음'],[1,'1분'],[2,'2분'],[3,'3분']]},
- rv:{n:'오답 안내',d:1,o:[[1,'틀린 질문까지'],[0,'맞힌 개수만']]}};
+ rv:{n:'오답 안내',d:1,o:[[1,'틀린 질문까지'],[0,'맞힌 개수만']]},
+ et:{n:'공통 시각표',d:0,o:[[0,'쓰지 않기'],[1,'쓰기']]}};
 const cfDef=()=>Object.fromEntries(Object.entries(CFG).map(([k,c])=>[k,c.d]));
 const cfOk=c=>{const r=cfDef();for(const k in r)if(c&&CFG[k].o.some(o=>o[0]===c[k]))r[k]=c[k];return r};
 const saveCf=()=>LS.s('cfg',{diff:S.diff,tm:S.tm,cf:S.cf});
@@ -41,12 +42,12 @@ function apply(seat,m){
  case'pause':if(!play)return;S.pause=!S.pause;S.run=!S.pause;S.pby=seat;break;
  case'restore':if(!play||S.pause)return;{const k=m.id,li=+k.split('-')[0],c=theCase();if(S.res[k]||c.logs[li].seat!==seat)return;S.res[k]=1;S.spent+=S.cf.rc*60000;S.stat[seat].r++;feed(seat,'손상된 기록을 복원했습니다',-S.cf.rc)}break;
  case'clock':if(!play||S.pause)return;{const c=theCase();if(S.app[m.li]||c.logs[m.li].seat!==seat)return;S.app[m.li]=1;S.spent+=S.cf.cc*60000;S.stat[seat].r+=2;feed(seat,c.logs[m.li].title+' 시계를 감정했습니다',-S.cf.cc)}break;
- case'mark':if(!play)return;for(const x of m.l){if(x.r===null)delete S.board[x.id];else{if(!S.board[x.id])S.stat[seat].b++;S.board[x.id]={s:x.s,p:x.p,r:x.r,k:x.k,by:seat}}}break;
+ case'mark':if(!play)return;for(const x of m.l){if(x.r===null)delete S.board[x.id];else{const n=String(x.n||'').trim().slice(0,40);if(x.k==='memo'&&!n)continue;if(!S.board[x.id])S.stat[seat].b++;S.board[x.id]={s:x.s,p:x.p,r:x.r,k:x.k,by:seat,...(n?{n}:{})}}}break;
  case'cross':if(!play)return;S.cross[m.k]=((S.cross[m.k]||0)+1)%3;break;
  case'ans':if(!play)return;{const nq=theCase().seats[seat].q.length;if(m.a){if(m.a.length!==nq||m.a.some(x=>typeof x!=='number'))return;S.ans[seat]=m.a}else delete S.ans[seat];
   if(Object.keys(S.ans).length===S.n){S.phase='verdict';S.run=false;const c=theCase();let ok=0,tot=0;S.bad=[];c.seats.forEach((s,i)=>s.q.forEach((q,j)=>{tot++;if(S.ans[i][j]===answerOf(c,q))ok++;else if(S.cf.rv)S.bad.push(q)}));S.ok=ok;S.tot=tot;S.tries--;S.vid=(S.vid||0)+1;
    const win=ok===tot;if(!win)S.wrong++;if(win)S.left=Math.max(0,remain());S.out=win?'win':S.tries?'retry':'lose';clearTimeout(apply.to);apply.to=setTimeout(afterVerdict,verdictMs())}}break;
- case'evt':if(!play||!Array.isArray(m.l))return;for(const x of m.l)if(DATA.events[x.k]&&Number.isFinite(x.t))S.evt[x.k+'/'+m.src]={k:x.k,t:x.t,by:seat};break; // 공통 시각표
+ case'evt':if(!play||!S.cf.et||!Array.isArray(m.l))return;for(const x of m.l)if(DATA.events[x.k]&&Number.isFinite(x.t))S.evt[x.k+'/'+m.src]={k:x.k,t:x.t,by:seat};break; // 공통 시각표
  case'hint':if(!play||S.pause||!QN[m.q]||(S.hint[m.q]||0)>1)return;S.hint[m.q]=(S.hint[m.q]||0)+1;S.spent+=S.cf.hc*60000;feed(seat,'본부 힌트를 받았습니다',-S.cf.hc);break;
  case'cont':if(!host||S.phase!=='end'||S.out!=='lose')return;S.phase='play';S.run=true;S.pause=false;S.tries=1;S.ans={};S.out='';S.why='';S.wrong=Math.max(1,S.wrong);if(S.diff===3&&S.pal){S.al=S.pal;S.st=S.pst;saveLv()}if(S.tm!==3&&remain()<600000)S.limit+=600000-remain();break;
  case'giveup':if(!host||!play)return;finish('lose','give');break;

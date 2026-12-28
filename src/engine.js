@@ -7,9 +7,9 @@ const hhmm=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2
 function josa(w,a,b){const c=w.charCodeAt(w.length-1);return w+((c>=0xAC00&&c<=0xD7A3&&(c-0xAC00)%28)?a:b)}
 
 /* 단계(lv)는 1부터 끝없이 올라갑니다. 단계가 오를수록 범인이 쓰는 속임수, 손상된 기록, 시계 오차가 늘고 시간은 조금씩 줄어듭니다. */
-function levelOf(lv){const tier=lv<=3?0:lv<=6?1:2,b=(...a)=>a[[2,3,5,6,9,12,15].findIndex(m=>lv<=m)]??a[7];
- // 구간: 1~2, 3, 4~5, 6, 7~9, 10~12, 13~15, 16 이상
- return{tier,np:b(4,5,5,6,6,6,6,6),tools:b(4,5,6,6,6,6,6,6),moves:lv<=1?[0,0]:b([0,1],[1,1],[1,1],[1,1],[1,2],[2,2],[2,3],[3,4]),bad:b(2,3,9,9,9,9,9,9),masks:b(0,1,1,2,2,3,3,4),less:b(3,1,1,0,0,0,0,0),off:tier?Math.min(32,14+lv):20,time:lv<=12?1:Math.max(.7,1-(lv-12)*.02)}}
+function levelOf(lv){const tier=lv<=3?0:lv<=6?1:2,b=(...a)=>a[[1,3,5,6,9,12,15].findIndex(m=>lv<=m)]??a[7];
+ // 구간: 1, 2~3, 4~5, 6, 7~9, 10~12, 13~15, 16 이상
+ return{tier,np:b(5,5,6,6,6,6,6,6),tools:b(4,5,6,6,6,6,6,6),moves:b([0,1],[1,1],[1,1],[1,2],[2,2],[2,3],[3,3],[3,4]),bad:b(3,9,9,9,9,9,9,9),masks:b(0,1,2,2,2,3,3,4),less:b(2,1,0,0,0,0,0,0),solo:b(.5,.8,.8,1,1,1,1,1),off:tier?Math.min(32,14+lv):20,time:lv<=12?1:Math.max(.7,1-(lv-12)*.02)}}
 /* 범인의 계획: 정해진 트릭을 고르는 대신, 독립된 속임수 재료를 골라 조합한다.
    own: 자기 물건을 다른 방에 두기 / steal: 남의 물건을 현장에 남기기 / clock: 기록 장치 시계 바꾸기 / post: 피해자의 시계를 대신 차기(E) 또는 시신 옮기기(F) */
 function planCrime(R,L){const n=R.i(L.moves[0],L.moves[1]),bag=['card','phone','steal'];if(L.tier)bag.push('clock','post','post2');const pl={own:[],steal:null,clock:false,post:''};
@@ -100,13 +100,15 @@ function attempt(R,n,L,plan){
  if(g2==='E'){const l=logs.find(l=>l.rooms.includes(M));l.e.push({t:slotT(T),type:'nosig',s:T,r:M})}
  const cl={kind:'card',title:'출입·보안 시스템',rooms:doors.slice(),e:[...cards.values()].map(c=>({t:slotT(c.s),type:'card',s:c.s,r:c.r,p:c.p,key:c.key}))};logs.push(cl);
  cl.e.push({t:slotT(T),type:'noise',s:T,r:M});
- for(let i=0,g=0;i<2&&g<40;g++){const s=R.i(0,NS-1),r=R.i(0,7);if(s===T||(r===M&&s>=T-1&&s<=T+2)||cl.e.some(x=>x.type==='noise'&&x.s===s))continue;cl.e.push({t:slotT(s),type:'noise',s,r});i++}
+ // ‘쿵’ 소리: 진짜 하나와 헷갈리는 소리들. 범행 무렵에도 다른 방에서 소리가 난다(시신이 옮겨진 사건은 제외)
+ for(let i=0,g=0,q=diff?3:2;i<q&&g<60;g++){const s=i||g2==='F'?R.i(0,NS-1):T+R.pick([-1,1]),r=R.i(0,7),nr=s>=T-2&&s<=T+2;if(s===T||(nr&&(r===M||r===F||g2==='F'))||cl.e.some(x=>x.type==='noise'&&x.s===s))continue;cl.e.push({t:slotT(s),type:'noise',s,r});i++}
  logs.push({kind:'phone',title:'휴대폰 접속 기록',e:[...phones.values()].map(c=>({t:slotT(c.s),type:'phone',s:c.s,r:c.r,p:c.p,key:c.key}))});
  const wl2={kind:'watch',title:'피해자의 스마트워치',e:[]},bpm=R.i(62,78);
- const endS=g2==='E'?T2:T;
- for(let s=0;s<endS;s++){if(s===T&&g2==='E'){wl2.e.push({t:slotT(s),type:'wear',s});continue}if(R.p(.15)&&s<T-1)continue;wl2.e.push({t:slotT(s),type:'pulse',s,bpm:(g2==='E'&&s>T?bpm+22:bpm)+R.i(-3,3)})}
+ // 심장 박동은 가끔만 잰다. 마지막 박동과 ‘반응 없음’ 사이 어딘가가 범행 시각이고, 좁히려면 다른 기록이 필요하다
+ const lastP=g2==='E'?T2-1:T-(T>3&&R.p(.5)?2:1),endS=g2==='E'?T2:Math.min(NS-1,T+(R.p(.5)?2:1));
+ for(let s=0;s<=lastP;s++){if(s===T&&g2==='E'){wl2.e.push({t:slotT(s),type:'wear',s});continue}if(R.p(.25)&&s<lastP)continue;wl2.e.push({t:slotT(s),type:'pulse',s,bpm:(g2==='E'&&s>T?bpm+22:bpm)+R.i(-3,3)})}
  if(R.p(.5)){const s=R.i(0,Math.max(0,T-2));wl2.e.push({t:slotT(s),type:'wear',s})}
- wl2.e.push({t:slotT(endS),type:'stop',s:endS,bpm:g2==='E'?bpm+R.i(20,26):R.i(148,179)});
+ for(let s=endS;s<NS;s++)if(s===endS||R.p(.5))wl2.e.push({t:slotT(s),type:'none',s});
  const msgs=['이따가 잠깐 얘기 좀 하시죠.','약속하신 건 언제 지키실 건가요?','오늘 안에 결론을 내야 합니다.','그 일은 비밀로 해 주세요.','왜 제 전화를 피하시죠?','더는 못 기다립니다.'];
  R.sh(P).slice(0,2).forEach((p,i)=>{const s=R.i(0,T-1);wl2.e.push({t:slotT(s),type:'msg',s,p,text:R.sh(msgs)[i]})});
  logs.push(wl2);
@@ -126,6 +128,7 @@ function attempt(R,n,L,plan){
   const bf=known.filter(e=>e.t<at),af=known.filter(e=>e.t>at);if(!bf.length||!af.length)return null;
   if(![...l.ev].some(e=>e.t<at))l.ev.add(R.pick(bf));if(![...l.ev].some(e=>e.t>at))l.ev.add(R.pick(af))}
  if(diff&&logs.filter(l=>l.ev.has(ref)).length>2)return null;
+ for(const l of logs)if(R.p(L.solo)){const s=R.i(0,NS-1);l.e.push({t:slotT(s),type:'solo',s,x:R.i(0,3)})}
  logs.forEach((l,li)=>{for(const e of l.ev)l.e.push({t:e.t,type:'event',k:e.k,s:e.s});if(l.adm!==null)l.e.push({t:l.adm,type:'admin'});
   l.ev=undefined;l.e.sort((a,b)=>a.t-b.t||(a.type<b.type?-1:a.type>b.type?1:0)||(a.p||0)-(b.p||0)||(a.r||0)-(b.r||0));
   l.e.forEach((e,i)=>{e.id=li+'-'+i;e.shown=Math.floor(e.t)+(l.adm!==null&&e.t>l.adm?l.off2:l.off);if(e.type==='admin')e.shown=Math.floor(e.t)+l.off})});
@@ -179,9 +182,11 @@ function solveCase(c){
  const E=[];for(const g of segs)for(const e of g.es){const t=e.shown-g.off;E.push({...e,t,s:Math.floor((t-c.base)/10)})}
  // 2. 범행 시각
  const fr=E.filter(e=>e.type==='frame'),alive=Math.max(-1,...fr.filter(e=>e.v===1).map(e=>e.s)),dead=Math.min(99,...fr.filter(e=>e.v===2).map(e=>e.s));
- const stop=E.find(e=>e.type==='stop').s;let T,noise=E.filter(e=>e.type==='noise');
- if(dead<stop){const x=noise.filter(e=>e.r===c.F&&e.s>=alive&&e.s<=dead);if(x.length!==1)return bad('시각 불확실');T=x[0].s}else{T=stop;if(alive>stop)return bad('시각 모순')}
- const nt=noise.filter(e=>e.s===T);if(nt.length!==1)return bad('소음 불확실');const M=nt[0].r;
+ const lastP=Math.max(-1,...E.filter(e=>e.type==='pulse').map(e=>e.s)),none=Math.min(99,...E.filter(e=>e.type==='none').map(e=>e.s)),noise=E.filter(e=>e.type==='noise');
+ const fake=dead<=lastP,lo=fake?alive:Math.max(alive,lastP),hi=fake?dead:Math.min(dead,none); // 쓰러진 뒤에도 뛰는 심장은 가짜
+ if(lo<0||hi>NS-1)return bad('시각 불확실');
+ const win=noise.filter(e=>e.s>=lo&&e.s<=hi),at=win.filter(e=>e.r===c.F),pick=at.length?at:win;if(pick.length!==1)return bad('소리 불확실');
+ const T=pick[0].s,M=pick[0].r;
  if(M!==c.F&&!fr.some(e=>e.r===c.F&&e.s===T&&!e.v))return bad('현장 불확실');
  // 3. 알리바이: 몸(영상) > 물건(카드·휴대폰) > 말(진술)
  const obj=E.filter(e=>e.type==='card'||e.type==='phone');
@@ -195,14 +200,14 @@ function solveCase(c){
  // 5. 거짓말
  const li=c.say.filter(x=>x.p!==K).filter(x=>{const r=valid(x.p,x.s);return(r>=0&&r!==x.r)||(r<0&&fr.some(e=>e.s===x.s&&e.r===x.r&&!e.who.includes(x.p)))||(x.w>=0&&x.w!==K&&valid(x.w,x.s)>=0&&valid(x.w,x.s)!==x.r)}).map(x=>x.p);
  if(li.length!==1)return bad('거짓말 '+li.length);
- return{ok:true,T,K,W:ws[0],liar:li[0],M,valid,E,near:[T-1,T+1].map(s=>no(s)),offs:segs.map(g=>g.off)};
+ return{ok:true,T,win:[lo,hi],K,W:ws[0],liar:li[0],M,valid,E,near:[T-1,T+1].map(s=>no(s)),offs:segs.map(g=>g.off)};
 }
 
 function report(c){
  const n=p=>c.sus[p].name,r=i=>c.rooms[i].name,sl=s=>hhmm(c.base+s*10)+'대',g2=c.plan.find(x=>x==='E'||x==='F'),o=[];
  o.push(['🕰️ 시계 맞추기',`기준은 ${DATA.events[c.ref.k].name} ${hhmm(c.ref.t)}. `+c.logs.map(l=>`${l.title} ${l.off2!==null&&l.off2!==l.off?`${offTxt(l.off)}, 설정 변경 뒤에는 ${offTxt(l.off2)}`:offTxt(l.off)}`).join(' / ')]);
- if(g2==='E')o.push(['⌚ 가짜 사망 시각',`스마트워치는 ${sl(c.T2)}에 멈췄지만, ${sl(c.T+1)} ${r(c.M)} 영상에 피해자가 이미 쓰러져 있었다. 범인이 시계를 대신 차고 있던 것. 진짜 범행은 ${r(c.M)}에서 큰 소리가 난 ${sl(c.T)}다.`]);
- else o.push(['⌚ 범행 시각',`심장 박동이 치솟았다가 끊긴 ${sl(c.T)}. 같은 때 ${r(c.M)}에서 큰 소리도 기록됐다.`]);
+ if(g2==='E')o.push(['⌚ 가짜 사망 시각',`스마트워치에는 ${sl(c.T+1)}까지 심장 박동이 남았지만, ${sl(c.T+1)} ${r(c.M)} 영상에 피해자가 이미 쓰러져 있었다. 범인이 시계를 대신 차고 있던 것. 진짜 범행은 ${r(c.M)}에서 큰 소리가 난 ${sl(c.T)}다.`]);
+ else o.push(['⌚ 범행 시각',`마지막 심장 박동과 ‘반응 없음’ 사이에, ${r(c.M)}에서 ‘쿵’ 소리가 난 ${sl(c.T)}.`]);
  if(g2==='F')o.push(['🚪 옮겨진 시신',`시신은 ${r(c.F)}에서 발견됐지만 범행 시각 ${r(c.F)} 영상에는 ${n(c.B2)}만 있고 시신은 없었다. 진짜 현장은 소리가 난 ${r(c.M)}다.`]);
  if(c.G.l)o.push(['🕰️ 조작된 시계',`${c.logs.find(l=>l.kind===c.G.l).title}의 시계가 도중에 ${Math.abs(c.G.d)}분 바뀌었다. 그대로 믿으면 ${n(c.K)}의 알리바이가 생기지만, 그 기록은 사실 ${sl(c.G.u)}의 것이다.`]);
  if(c.own.length){const w=c.own.map(k=>k==='card'?'출입카드':'휴대폰').join('와 ');o.push([(c.own[0]==='card'?'💳':'📱')+' 물건만 있던 방',`${n(c.K)}의 ${josa(w,'은','는')} 범행 시각 ${r(c.X)}에 있었지만, 같은 때 ${r(c.X)} 영상에 ${josa(n(c.K),'은','는')} 없었다. 알리바이를 만들려고 물건만 보낸 것이다.`])}
@@ -216,7 +221,7 @@ function report(c){
 /* 질문별 힌트 두 단계. 방장과 모든 기기가 같은 문장을 만든다 */
 function hintOf(c,q,k){const n=p=>c.sus[p].name,sl=s=>hhmm(c.base+s*10)+'대',inn=c.P.filter(p=>p!==c.K),oth=c.B>=0?c.B:inn[c.seed%inn.length],pair=(a,b)=>(c.seed%2?[a,b]:[b,a]).join(' 또는 ');
  if(q==='K'){const z=inn.filter(p=>p!==oth);return k===1?`${n(z[0])}${z[1]!==undefined&&c.P.length>4?', '+n(z[1]):''}: 범인이 아닙니다. 범행 시각에 다른 방에 있었습니다.`:`범인은 ${pair(n(c.K),n(oth))}입니다.`}
- if(q==='T')return k===1?(c.plan.includes('E')?'시계의 신호가 끊긴 시각은 가짜입니다. 쓰러진 피해자가 찍힌 영상과 그 무렵의 ‘쿵’ 소리를 찾으세요.':'피해자 시계의 ‘신호 끊김’ 줄을 보세요. 그 시계의 오차를 바로잡은 시각이 답입니다.'):`범행은 ${hhmm(c.base+(c.T-1)*10)}부터 ${hhmm(c.base+(c.T+1)*10+9)} 사이에 일어났습니다.`;
+ if(q==='T')return k===1?(c.plan.includes('E')?'시계의 심장 박동은 끝까지 믿을 수 없습니다. 쓰러진 피해자가 찍힌 영상과 그 무렵의 ‘쿵’ 소리를 찾으세요.':c.plan.includes('F')?'시신이 발견된 방에서는 그 무렵 ‘쿵’ 소리가 나지 않았습니다. 다른 방의 소리를 찾으세요.':'마지막 심장 박동과 첫 ‘반응 없음’ 사이에, 시신이 발견된 방에서 난 ‘쿵’ 소리를 찾으세요.'):`범행은 ${hhmm(c.base+(c.T-1)*10)}부터 ${hhmm(c.base+(c.T+1)*10+9)} 사이에 일어났습니다.`;
  if(q==='W'){const m=c.weapons.filter(w=>w.w===c.wound&&w.r===c.residue);return k===1?`검시 보고와 맞는 도구는 ${m.map(w=>w.name).join(', ')}입니다.`:`범인은 범행 전에 ${c.rooms[c.weapons[c.W].room].name}에 들렀습니다.`}
  if(q==='L'){const o=inn.find(p=>p!==c.liar);return k===1?`거짓말한 사람은 ${pair(n(c.liar),n(o))}입니다.`:`${sl(c.say[c.liar].s)}의 기록과 진술을 비교하세요.`}
  return k===1?'비밀 수첩에서 범인의 옷차림, 카드 번호, 별명과 같은 줄을 찾으세요.':`동기는 ‘${c.motives[c.K]}’ 또는 ‘${c.motives[oth]}’입니다.`}
