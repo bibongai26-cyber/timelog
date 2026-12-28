@@ -2,7 +2,9 @@
 const $=q=>document.querySelector(q),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const UI={view:'home',tab:'log',sheet:null,L:null,Lk:'',seen:0,rep:0,busy:'',code:'',vid:0};
 const SC=['var(--s0)','var(--s1)','var(--s2)','var(--s3)','var(--s4)'];
-const me=()=>S.solo?UI.seat||0:NET.me;
+const me=()=>S.solo||UI.rev?UI.seat||0:NET.me;
+const truth=li=>UI.rev&&UI.open&&!S.solo&&theCase().logs[li].seat!==NET.me; // 결과를 본 뒤에는 다른 사람의 기록을 정답이 적용된 상태로 보여 준다
+const masked=e=>e.mask&&!S.res[e.id]&&!(UI.rev&&UI.open);
 /* 내 기기에만 저장되는 메모: 시계 보정(off), 신원 연결(tag), 방 코드(rc), 본 자료(rd) */
 function loc(){const k=S.code+'/'+S.seed+'/'+S.games;if(UI.Lk!==k){UI.Lk=k;const o=LS.g('memo',null);UI.L=o&&o.k===k?o:{k,off:{},tag:{},rc:{},rd:{},pick:{}}}return UI.L}
 const saveL=()=>LS.s('memo',UI.L);
@@ -23,8 +25,9 @@ function onState(tick){if(!S){render();return}
  const lf=S.feed&&S.feed.length?S.feed[S.feed.length-1]:null;
  if(S.phase==='play'&&lf&&PV.fid!==undefined&&lf.id>PV.fid){for(const f of S.feed)if(f.id>PV.fid){toast(`${f.seat<0?'':nameOf(f.seat)+': '}${f.txt}${f.min?` (${f.min>0?'+':'−'}${Math.abs(f.min)}분)`:''}`);}lf.min<0?SFX.spend():lf.min>0?SFX.win():0;const t=$('#tm');if(t){t.classList.remove('hit');void t.offsetWidth;t.classList.add('hit')}}
  if(PV.phase==='lobby'&&S.phase==='brief'){UI.tab='log';UI.sheet=null;UI.rep=0;UI.newd=undefined}
+ if(PV.phase!==S.phase)UI.rev=false;
  if(PV.phase!=='verdict'&&S.phase==='verdict'){UI.sheet=null;verdictFx()}
- if(PV.phase==='verdict'&&S.phase==='play'){loc().pick={};saveL();toast(`오답이 섞여 있습니다.${S.cf.wr?` 수사 시간 −${S.cf.wr}분.`:''} ${S.tries===1?'마지막 기회입니다!':`기회가 ${S.tries}번 남았습니다.`}`,5500)}
+ if(PV.phase==='verdict'&&S.phase==='play'){{const pk=loc().pick,c=theCase();if(S.cf.rv)c.seats.forEach((x,i)=>x.q.forEach((q,j)=>{if(pk[i]&&S.bad.includes(q))delete pk[i][j]}));else loc().pick={}}saveL();toast(`${S.bad.length?'틀린 질문: '+S.bad.map(q=>QS[q]).join(', ')+'.':'오답이 섞여 있습니다.'}${S.cf.wr?` 수사 시간 −${S.cf.wr}분.`:''} ${S.tries===1?'마지막 기회입니다!':`기회가 ${S.tries}번 남았습니다.`}`,5500)}
  if(PV.phase&&PV.phase!=='end'&&S.phase==='end'){UI.rep=0;S.out==='win'?SFX.win():SFX.lose()}
  if(S.ix&&!PV.ix){SFX.news();buzz([200,100,200]);}
  PV={ix:!!S.ix,phase:S.phase,fid:lf?lf.id:0};
@@ -37,9 +40,9 @@ const WIDE=matchMedia('(min-width:1000px)');WIDE.addEventListener('change',()=>{
 
 /* ---- 그리기 ---- */
 let LR='';
-function render(){if(WIDE.matches&&UI.tab==='board')UI.tab='log';const a=$('#app'),y=scrollY,pl=$('#pL')?$('#pL').scrollTop:0,pr=$('#pR')?$('#pR').scrollTop:0,key=S?S.phase+UI.tab+UI.seat:UI.view;let h;
+function render(){if(WIDE.matches&&UI.tab==='board')UI.tab='log';const a=$('#app'),y=scrollY,pl=$('#pL')?$('#pL').scrollTop:0,pr=$('#pR')?$('#pR').scrollTop:0,key=S?S.phase+UI.tab+UI.seat+!!UI.rev:UI.view;let h;
  if(!S)h={home:vHome,join:vJoin,how:vHow}[UI.view]();
- else if(S.phase==='lobby')h=vLobby();else if(S.phase==='brief')h=vBrief();else if(S.phase==='end')h=vEnd();else h=vGame();
+ else if(S.phase==='lobby')h=vLobby();else if(S.phase==='brief')h=vBrief();else if(S.phase==='end'&&!UI.rev)h=vEnd();else h=vGame();
  a.innerHTML=h;const sp=$('.sh>div'),st=sp?sp.scrollTop:0,sk=JSON.stringify(UI.sheet);$('#layer').innerHTML=vLayer();if(st&&sk===UI.sk&&$('.sh>div'))$('.sh>div').scrollTop=st;UI.sk=sk;scrollTo(0,key===LR?y:0);if($('#pL'))$('#pL').scrollTop=key===LR?pl:0;if($('#pR'))$('#pR').scrollTop=pr;LR=key;tickUI()}
 function vHome(){const hs=LS.g('host',null),so=LS.g('solo',null),jn=LS.g('join',null),fresh=o=>o&&Date.now()-o.at<4*36e5&&(!o.S||o.S.v===VER);
  return`<div class="pg"><div class="clocks">${['CCTV','출입카드','휴대폰','손목시계'].map((t,i)=>`<div class="ck"><b data-ck="${[7,-11,18,-4][i]}">--:--</b><span>${t}</span></div>`).join('')}</div>
@@ -55,7 +58,7 @@ function vJoin(){return`<div class="pg"><button class="btn sm" style="align-self
  <input class="inp" id="nm" maxlength="8" placeholder="내 이름" aria-label="내 이름" value="${esc(LS.g('name',''))}">
  <button class="btn pri" data-a="dojoin" ${UI.busy?'disabled':''}>들어가기</button>${UI.busy?`<p class="dim">${esc(UI.busy)}</p>`:''}</div>`}
 const HOW=`<ol class="how"><li><b>각자 다른 기록을 봅니다.</b> 화면은 보여 주지 말고 말로만 설명하세요.</li>
-<li><b>시계부터 맞춥니다.</b> 기록 장치의 시계는 대부분 틀렸습니다. 정전이나 벼락처럼 모두가 겪은 일을 찾아 시각을 비교하세요. 표준 시각 자료를 가진 사람이 기준입니다.</li>
+<li><b>시계부터 맞춥니다.</b> 기록 장치의 시계는 대부분 틀렸습니다. 정전이나 벼락처럼 모두가 겪은 일이 실제로 몇 시였는지 알아내 ‘진짜 시각’에 넣으세요. 맞춘 시각은 공통 시각표에 모여 다른 사람도 쓸 수 있습니다.</li>
 <li><b>누구인지 물어봅니다.</b> 영상에는 옷차림만, 출입 기록에는 카드 번호만, 휴대폰 기록에는 별명만 나옵니다. 주인은 다른 사람의 자료에 있습니다. 알아냈으면 그 표시를 눌러 이름을 붙이세요.</li>
 <li><b>수사판에 모읍니다.</b> 이름과 시계를 맞춘 기록은 📌 버튼으로 함께 보는 수사판에 올립니다.</li>
 <li><b>각자 맡은 질문에 답합니다.</b> 모두 봉인하면 한꺼번에 채점합니다. 하나라도 틀리면 시간이 깎이고, 기회는 정해져 있습니다.</li></ol>`;
@@ -66,9 +69,9 @@ function vHow(){return`<div class="pg"><button class="btn sm" style="align-self:
 const mins=ms=>Math.round(ms/6000)/10+'분';
 function cfSum(n,lv){const ch=Object.keys(CFG).filter(k=>S.cf[k]!==CFG[k].d);return`제한 시간 ${S.tm===3?'없음':Math.round(baseMs(lv,n)*TM[S.tm]/60000)+'분'}${S.fixed?' · 사건 번호 '+S.seed:''}${ch.length?' · '+ch.map(k=>`${CFG[k].n.split(' (')[0]} ${CFG[k].o.find(o=>o[0]===S.cf[k])[1]}`).join(' · '):' · 나머지는 기본값'}`}
 /* 사건 설정(방장이 바꾸고 모두가 볼 수 있음) */
-function cfgH(){const h=isHost(),n=S.solo?4:S.seats.length,lv=lvNow(),b=baseMs(lv,n),o={cf:S.cf,ref:S.tm===3?b:b*TM[S.tm]},t=levelOf(lv).tier;
+function cfgH(){const h=isHost(),n=S.solo?4:S.seats.length,lv=lvNow(),b=baseMs(lv,n),o={cf:S.cf,ref:S.tm===3?b:b*TM[S.tm]},t=levelOf(lv).moves[1];
  const seg=(cur,a,act)=>`<div class="seg">${a.map(([v,d])=>`<button class="${cur===v?'on':''}" ${h?`data-a="${act}:${v}"`:'disabled'}>${d}</button>`).join('')}</div>`;
- const note={rl:S.cf.rl?`검시 보고 ② ${mins(dueOf(300,o))}, 추가 진술 ${mins(dueOf(600,o))}${t&&S.cf.lab?`, 감식반 소견 ${mins(dueOf(-1,o))}`:''} 뒤에 도착합니다.`:'모든 자료를 처음부터 봅니다.',lab:'범인이 쓴 속임수의 종류를 후반에 알려 줍니다. 4단계부터 나옵니다.',tw:S.solo?'혼자 연습에서는 나오지 않습니다.':'말하는 방법이 잠깐 바뀝니다. 지키면 1분을 더 받습니다.'+(lv<2&&S.cf.tw<3?' 1단계에서는 ‘많이’일 때만 나옵니다.':''),tr:'모두 봉인해서 채점할 때마다 한 번씩 씁니다.'};
+ const note={rl:S.cf.rl?`검시 보고 ② ${mins(dueOf(300,o))}, 추가 진술 ${mins(dueOf(600,o))}${t&&S.cf.lab?`, 감식반 소견 ${mins(dueOf(-1,o))}`:''} 뒤에 도착합니다.`:'모든 자료를 처음부터 봅니다.',lab:'범인이 쓴 속임수의 종류를 후반에 알려 줍니다.',tw:S.solo?'혼자 연습에서는 나오지 않습니다.':'말하는 방법이 잠깐 바뀝니다. 지키면 1분을 더 받습니다.'+(lv<3&&S.cf.tw<3?' 2단계까지는 ‘많이’일 때만 나옵니다.':''),tr:'모두 봉인해서 채점할 때마다 한 번씩 씁니다.'};
  return`<h2>사건 설정</h2>${h?'':'<p class="dim">방장만 바꿀 수 있습니다.</p>'}<div class="cf"><h3>제한 시간</h3>${seg(S.tm,TMN.map((d,i)=>[i,d]),'set:tm')}<p class="sml dim">${S.tm===3?'시간이 줄지 않습니다. 천천히 배울 때 좋습니다.':Math.round(o.ref/60000)+'분 안에 해결해야 합니다.'}</p></div>
  ${Object.entries(CFG).map(([k,c])=>`<div class="cf"><h3>${c.n}</h3>${seg(S.cf[k],c.o,'cfg:'+k)}${note[k]?`<p class="sml dim">${note[k]}</p>`:''}</div>`).join('')}
  <div class="row"><span>사건 번호 <b class="num">${S.seed}</b></span>${h?`<button class="btn sm" style="flex:none" data-a="seed">직접 입력</button>`:''}</div>${h?`<button class="btn" data-a="cfreset">모두 기본값으로</button>`:''}`}
@@ -84,7 +87,7 @@ function vLobby(){const h=isHost(),n=S.solo?4:S.seats.length,lv=lvNow(),L=levelO
  <div class="box"><h3>수사관 ${n}명</h3><div>${S.seats.map((s,i)=>`<div class="seat"><span class="dot" style="background:${SC[i]}">${i+1}</span><b>${esc(s.name)}${i===NET.me?' (나)':''}</b><span class="dim sml">${s.on?(i?'':'방장'):'연결 끊김'}</span>${h&&i?`<button class="btn sm" data-a="kick:${i}" aria-label="${esc(s.name)} 내보내기">✕</button>`:''}</div>`).join('')}</div></div>`}</div>
  <div class="col"><div class="box"><h3>사건 난이도</h3>${seg('diff',[[3,'무한 수사'],[0,'쉬움'],[1,'보통'],[2,'어려움']])}
  ${S.diff===3?`<div class="lv"><b class="num">${S.al}</b><div>단계${S.st?` · ${S.st}건 연속 해결 중`:''}<p class="sml dim">해결하면 올라가고, 놓치면 한 단계 내려갑니다. 끝은 없습니다.</p></div>${h&&S.al>1?`<button class="btn sm" data-a="set:al:1">1단계로</button>`:''}</div>`:''}
- <p class="sml dim">용의자 ${L.tier?6:5}명 · 범인의 속임수 ${L.moves[0]===L.moves[1]?L.moves[0]:L.moves[0]+'~'+L.moves[1]}개${L.tier===0?'':L.tier===1?' · 방 이름 일부가 암호':' · 방 이름이 모두 암호'}</p>
+ <p class="sml dim">용의자 ${L.np}명 · 범인의 속임수 ${L.moves[0]===L.moves[1]?L.moves[0]:L.moves[0]+'~'+L.moves[1]}개${L.tier===0?'':L.tier===1?' · 방 이름 일부가 암호':' · 방 이름이 모두 암호'}</p>
  <button class="btn" data-a="sheet:cfg">⚙️ 사건 설정${h?'':' 보기'}</button><p class="sml dim">${cfSum(n,lv)}</p></div>
  ${h?`<button class="btn pri" data-a="open" ${n<3||n>5?'disabled':''}>${n<3?`${3-n}명 더 필요합니다`:'사건 열기'}</button>`:''}</div></div></div>`}
 function vBrief(){const c=theCase(),r=S.ready.includes(NET.me);return`<div class="pg wide"><p class="dim num">${esc(caseNo())}</p><h2 style="font-size:28px">${esc(c.title)}</h2><div class="lob"><div class="col">
@@ -93,40 +96,49 @@ function vBrief(){const c=theCase(),r=S.ready.includes(NET.me);return`<div class
  <button class="btn pri" data-a="ready" ${r?'disabled':''}>${r?`다른 수사관을 기다리는 중 (${S.ready.length}/${S.n})`:'준비 완료'}</button>${isHost()&&r&&!S.solo?`<button class="btn" data-a="force">기다리지 않고 시작</button>`:''}</div><div class="col"><details class="box"><summary><b>처음이라면: 게임 방법</b></summary><div style="margin-top:12px">${HOW}</div></details>${RULES}
 </div></div></div>`}
 const QN={K:'범인은 누구인가?',T:'범행 시각은 언제인가?',W:'범행 도구는 무엇인가?',L:'범인 말고 거짓말한 사람은 누구인가?',Mo:'범인의 동기는 무엇인가?'};
-const KI={cctv:'🎥',card:'💳',phone:'📱',watch:'⌚',hand:'✋'};
+const QS={K:'범인',T:'범행 시각',W:'범행 도구',L:'거짓말한 사람',Mo:'동기'};
+const KI={cctv:'🎥',card:'💳',phone:'📱',watch:'⌚',hand:'✋',say:'💬'},KN={cctv:'영상',card:'출입카드',phone:'휴대폰',hand:'직접 적은 기록',say:'진술'};
 const docsOf=(c,s)=>c.seats[s].docs.map(d=>({...d,due:dueOf(d.at,S)})).filter(d=>d.type!=='lab'||S.cf.lab);
-const isIn=d=>elapsed()>=d.due;
-function vGame(){const c=theCase(),s=me(),nw=docsOf(c,s).filter(d=>isIn(d)&&!loc().rd[s+d.id]).length;
+const isIn=d=>S.phase==='end'||elapsed()>=d.due;
+function vGame(){const c=theCase(),s=me(),nw=UI.rev?0:docsOf(c,s).filter(d=>isIn(d)&&!loc().rd[s+d.id]).length;
  const w=WIDE.matches,x=S.ix,tw=x&&TWISTS[x.t];
  return`<div class="gm"><header class="top"><div class="tb"><div id="tm" class="tm" role="timer">--:--</div><div class="me"><b>${esc(c.title)}</b><span style="color:${SC[s]}">${s+1}번</span> · ${S.lv}단계 · 기회 ${S.tries}번</div>
- <button class="ib" data-a="pause" aria-label="일시정지">⏸</button><button class="ib" data-a="sheet:menu" aria-label="메뉴">☰</button></div><div class="bar"><i id="tbar"></i></div>
+ ${UI.rev?`<button class="btn sm pri" data-a="revoff">← 결과로</button>`:`<button class="ib" data-a="pause" aria-label="일시정지">⏸</button><button class="ib" data-a="sheet:menu" aria-label="메뉴">☰</button>`}</div><div class="bar"><i id="tbar"></i></div>
  ${x?`<div class="tw"><span class="ti">${tw.i}</span><div><b>${tw.n}${tw.who?`: ${esc(nameOf(x.who))}`:''}</b><p>${tw.d}</p></div><b class="num" id="twt"></b><button class="btn sm" data-a="broke">어겼어요</button></div>`:''}
- ${S.solo?`<div class="chips" style="margin-top:8px">${[0,1,2,3].map(i=>`<button class="${i===s?'on':''}" style="${i===s?'background:'+SC[i]:''}" data-a="solo-seat:${i}">${i+1}번</button>`).join('')}</div>`:''}</header>
+ ${S.solo||UI.rev&&UI.open?`<div class="chips" style="margin-top:8px">${range(S.n).map(i=>`<button class="${i===s?'on':''}" style="${i===s?'background:'+SC[i]:''}" data-a="solo-seat:${i}">${UI.rev&&!S.solo?esc(nameOf(i)):i+1+'번'}</button>`).join('')}</div>`:''}</header>
  <div class="split"><main class="main" id="pL">${{log:tLog,doc:tDoc,board:tBoard,ans:tAns}[UI.tab](c,s)}</main>${w?`<aside class="main" id="pR">${tBoard(c,s)}</aside>`:''}
  <nav class="nav">${[['log','🖥️','내 기록'],['doc','🗂️','자료'],['board','📌','수사판'],['ans','✉️','제출']].filter(t=>!w||t[0]!=='board').map(([k,i,t])=>`<button class="${UI.tab===k?'on':''}" data-a="tab:${k}"><span>${i}</span>${t}${k==='doc'&&nw&&UI.tab!=='doc'?`<em>${nw}</em>`:''}</button>`).join('')}</nav></div></div>`}
 
 /* 기록 */
-function off(li,e){const l=theCase().logs[li],a=loc().off,i=l.e.indexOf(e),ad=l.e.findIndex(x=>x.type==='admin'),k=li+(ad>=0&&i>ad?'b':'');return a[k]!==undefined?a[k]:(a[li]||0)}
+function off(li,e){const l=theCase().logs[li],a=loc().off,i=l.e.indexOf(e),ad=l.e.findIndex(x=>x.type==='admin'),k=li+(ad>=0&&i>ad?'b':'');if(truth(li))return ad>=0&&i>ad?l.off2:l.off;return a[k]!==undefined?a[k]:(a[li]||0)}
 const fix=(li,e)=>e.shown-off(li,e);
 const slotOf=(c,t)=>{const s=Math.floor((t-c.base)/10);return s>=0&&s<9?s:-1};
-function roomName(c,li,e){const l=c.logs[li],k=l.kind==='phone'?'ap':l.kind==='card'&&e.type==='card'?'door':null;if(!k||!c.codes[k])return{n:c.rooms[e.r].name,r:e.r};const code=c.codes[k][e.r],g=loc().rc[code];return{code,n:g===undefined?code:c.rooms[g].name,r:g===undefined?-1:g}}
-const tagOf=(li,k)=>{const v=loc().tag[li+':'+k];return v===undefined?-1:v};
+function roomName(c,li,e){const l=c.logs[li],k=l.kind==='phone'?'ap':l.kind==='card'&&e.type==='card'?'door':null;if(!k||!c.codes[k])return{n:c.rooms[e.r].name,r:e.r};const code=c.codes[k][e.r],g=truth(li)?e.r:loc().rc[code];return{code,n:g===undefined?code:c.rooms[g].name,r:g===undefined?-1:g}}
+const tagOf=(li,k)=>{if(truth(li))return theCase().sus.findIndex(x=>lookKey(x)===k||x.card===k||x.nick===k);const v=loc().tag[li+':'+k];return v===undefined?-1:v};
 const lookKey=x=>'l'+x.coat+'-'+x.hat+'-'+x.item;
 const costT=m=>m?` −${m}분`:'';
-const offLbl=v=>v?`실제보다 ${offTxt(v)}`:'없음 (아직 맞추지 않음)';
-function dialH(li,k){const lk=!(loc().ul||{})[k],l=theCase().logs[li],v=loc().off[k]!==undefined?loc().off[k]:(loc().off[li]||0),b=k!==String(li),ap=S.app[li];
- return`<div class="dial"><div class="dh"><div>${b?'변경 뒤 시계 오차':'이 시계의 오차'}: <span class="v" id="dv${k}">${offLbl(v)}</span></div><button class="lk ${lk?'':'on'}" data-a="lock:${k}" aria-pressed="${lk}" aria-label="${lk?'잠김. 누르면 조절할 수 있음':'조절 중. 누르면 잠금'}">${lk?'🔒':'🔓'}</button></div><div class="r"><button ${lk?'disabled':''} data-a="dial:${k}:-1" aria-label="1분 줄이기">−1</button><input ${lk?'disabled':''} type="range" min="-55" max="55" value="${v}" data-d="${k}" aria-label="시계 오차(분)"><button ${lk?'disabled':''} data-a="dial:${k}:1" aria-label="1분 늘리기">+1</button></div>
- ${b?'':ap?`<p class="sml" style="color:var(--ok);margin-top:6px">감정 결과: ${offTxt(l.off)}${l.adm!==null?`, 설정 변경 뒤 ${offTxt(l.off2)}`:''}</p>`:`<button class="rs" style="margin-top:8px" data-a="clock:${li}">막혔을 때: 시계 감정 맡기기${costT(S.cf.cc)}</button>`}</div>`}
+const segOf=k=>{const li=parseInt(k),l=theCase().logs[li],ad=l.e.findIndex(x=>x.type==='admin');return ad<0?l.e:String(k).endsWith('b')?l.e.slice(ad+1):l.e.slice(0,ad)};
+const offOf=k=>loc().off[k]!==undefined?loc().off[k]:(loc().off[parseInt(k)]||0);
+/* 시계 맞추기 상자: 공통 사건을 한곳에 모아, 화면을 오르내리지 않고 진짜 시각을 넣는다 */
+function clockH(li,k){const l=theCase().logs[li],b=k!==String(li),ap=S.app[li],t=truth(li);
+ if(l.ok)return`<div class="dial"><b style="color:var(--ok)">✅ 점검을 마친 정확한 시계</b><p class="sml dim">맞출 필요가 없습니다. 아래 시각을 다른 사람에게 알려 주세요.</p>${evRows(li,k,false)}${UI.rev?'':`<button class="btn sm" style="margin-top:8px" data-a="share:${k}">공통 시각표에 올리기</button>`}</div>`;
+ const v=t?(b?l.off2:l.off):offOf(k);return`<div class="dial"><div class="dh"><div>${b?'변경 뒤 시계':'이 시계'}: <span class="v">${v?'실제보다 '+offTxt(v):'아직 맞추지 않음'}</span></div>${UI.rev?'':`<button class="lk" data-a="offs:${k}" aria-label="시계 오차 직접 조절">±</button>`}</div>${evRows(li,k,!UI.rev)}
+ ${b||UI.rev?'':ap?`<p class="sml" style="color:var(--ok);margin-top:6px">감정 결과: ${offTxt(l.off)}${l.adm!==null?`, 설정 변경 뒤 ${offTxt(l.off2)}`:''}</p>`:`<button class="rs" style="margin-top:8px" data-a="clock:${li}">막혔을 때: 시계 감정 맡기기${costT(S.cf.cc)}</button>`}</div>`}
+function evRows(li,k,btn){return segOf(k).filter(e=>e.type==='event').map(e=>`<div class="er">${timeH(li,e)}<span class="ev">${DATA.events[e.k][theCase().logs[li].kind]}</span>${btn?`<button class="btn sm" data-a="clk:${e.id}">진짜 시각</button>`:''}</div>`).join('')}
+/* 공통 시각표: 누군가 맞춘 공통 사건의 진짜 시각 */
+function evtList(){const o={};for(const k in S.evt){const x=S.evt[k],q=x.k+x.t;(o[q]=o[q]||{k:x.k,t:x.t,by:[]}).by.push(x.by)}return Object.values(o).sort((a,b)=>a.t-b.t)}
+const evtTxt=x=>`<b class="num">${hhmm(x.t)}</b> ${DATA.events[x.k].name} <small class="dim">${esc([...new Set(x.by)].map(nameOf).join(', '))}</small>`;
+const shareSeg=k=>{const l=segOf(k).filter(e=>e.type==='event').map(e=>({k:e.k,t:e.shown-offOf(k)}));if(l.length)solop({t:'evt',src:String(k),l})};
 function timeH(li,e){const o=off(li,e);return`<div class="tt" data-e="${e.id}">${hhmm(e.shown-o)}${o?`<small>${hhmm(e.shown)}</small>`:'<small class="n">기기 시각</small>'}</div>`}
 function pinH(c,li,e){const l=c.logs[li],m=marksOf(c,li,e),on=Object.keys(S.board).some(k=>k.split('/')[0]===e.id);return`<button class="pin ${on?'on':''}" data-a="pin:${e.id}" ${m.l.length?'':'disabled'} aria-label="수사판에 올리기">📌</button>`}
-function marksOf(c,li,e){const l=c.logs[li],s=slotOf(c,fix(li,e)),out=[];if(e.mask&&!S.res[e.id])return{l:out,s};if(e.type==='frame'){for(const p of e.who){const g=tagOf(li,lookKey(c.sus[p]));if(g>=0)out.push({id:e.id+'/'+p,s,p:g,r:e.r,k:'cctv'})}if(!e.who.length||out.length===e.who.length)out.push({id:e.id+'/f',s,p:-1,r:e.r,k:'cctv'})}
+function marksOf(c,li,e){const l=c.logs[li],s=slotOf(c,fix(li,e)),out=[];if(masked(e))return{l:out,s};if(e.type==='frame'){for(const p of e.who){const g=tagOf(li,lookKey(c.sus[p]));if(g>=0)out.push({id:e.id+'/'+p,s,p:g,r:e.r,k:'cctv'})}if(!e.who.length||out.length===e.who.length)out.push({id:e.id+'/f',s,p:-1,r:e.r,k:'cctv'})}
  else if(e.type==='card'||e.type==='phone'){const x=c.sus[e.p],g=tagOf(li,l.kind==='card'?x.card:x.nick),r=roomName(c,li,e).r;if(g>=0&&r>=0)out.push({id:e.id+'/0',s,p:g,r,k:l.kind})}return{l:out,s}}
 function tLog(c,s){return c.seats[s].logs.map(li=>{const l=c.logs[li],ad=l.e.findIndex(e=>e.type==='admin');
  const A=ad<0?l.e:l.e.slice(0,ad),B=ad<0?[]:l.e.slice(ad+1);const list=es=>l.kind==='cctv'?frames(c,li,es):`<div class="box" style="padding:4px 14px;gap:0">${es.map(e=>line(c,li,e)).join('')}</div>`;
  return`<section style="display:flex;flex-direction:column;gap:12px"><div class="lh"><h2>${KI[l.kind]} ${l.title}</h2>${l.kind==='watch'?'':`<button class="btn sm" data-a="pinall:${li}">📌 모두 올리기</button>`}</div>
  ${l.kind==='cctv'?`<p class="sml dim">카메라가 있는 방: ${l.rooms.map(r=>c.rooms[r].name).join(', ')}. 사람을 누르면 이름을 붙일 수 있습니다.</p>`:l.kind==='watch'?`<p class="sml dim">${esc(c.victim.name)} 씨가 차고 있던 시계의 기록입니다.</p>`:`<p class="sml dim">${l.kind==='card'?'카드 번호':'별명'}${c.codes[l.kind==='card'?'door':'ap']?(l.kind==='card'?'나 방 암호를':'이나 방 암호를'):(l.kind==='card'?'를':'을')} 누르면 알아낸 이름을 붙일 수 있습니다.</p>`}
- ${dialH(li,String(li))}${list(A)}${ad<0?'':`<div class="adm"><p><b class="num">${hhmm(l.e[ad].shown)}</b> ⚙️ 관리자 설정 변경됨</p><p class="sml dim" style="margin-bottom:8px">무엇을 바꿨는지는 남아 있지 않습니다. 이 뒤로 시계가 달라졌다면 따로 맞추세요.</p>${dialH(li,li+'b')}</div>${list(B)}`}</section>`}).join('<hr style="border:0;border-top:1px solid var(--ln);width:100%">')}
-function line(c,li,e){const l=c.logs[li],mk=e.mask&&!S.res[e.id];let t='',a='';
+ ${clockH(li,String(li))}${list(A)}${ad<0?'':`<div class="adm"><p><b class="num">${hhmm(l.e[ad].shown)}</b> ⚙️ 관리자 설정 변경됨</p><p class="sml dim" style="margin-bottom:8px">무엇을 바꿨는지는 남아 있지 않습니다. 이 뒤의 시계는 따로 확인하세요.</p>${clockH(li,li+'b')}</div>${list(B)}`}</section>`}).join('<hr style="border:0;border-top:1px solid var(--ln);width:100%">')}
+function line(c,li,e){const l=c.logs[li],mk=masked(e);let t='',a='';
  if(e.type==='event')t=`<span class="ev">${DATA.events[e.k][l.kind]}</span>`;
  else if(e.type==='noise')t=`🔊 ${c.rooms[e.r].name}에서 ‘쿵’ 하는 큰 소리`;
  else if(e.type==='pulse')t=`심장 박동 <b class="num">${e.bpm}</b>`;
@@ -141,7 +153,7 @@ function line(c,li,e){const l=c.logs[li],mk=e.mask&&!S.res[e.id];let t='',a='';
 function frames(c,li,es){return`<div class="frs">${es.map(e=>{
  if(e.type==='event')return`<div class="fr"><div class="fh">${timeH(li,e)}<div class="ev">${DATA.events[e.k].cctv}</div></div></div>`;
  if(e.type==='nosig')return`<div class="fr"><div class="fh">${timeH(li,e)}<div><b>${c.rooms[e.r].name}</b> 카메라 신호 없음</div></div></div>`;
- const mk=e.mask&&!S.res[e.id];return`<div class="fr"><div class="fh">${timeH(li,e)}<div><b>${c.rooms[e.r].icon} ${c.rooms[e.r].name}</b></div>${mk?`<button class="rs" data-a="restore:${e.id}">복원${costT(S.cf.rc)}</button>`:pinH(c,li,e)}</div>${scene(c,li,e,mk)}</div>`}).join('')}</div>`}
+ const mk=masked(e);return`<div class="fr"><div class="fh">${timeH(li,e)}<div><b>${c.rooms[e.r].icon} ${c.rooms[e.r].name}</b></div>${mk?`<button class="rs" data-a="restore:${e.id}">복원${costT(S.cf.rc)}</button>`:pinH(c,li,e)}</div>${scene(c,li,e,mk)}</div>`}).join('')}</div>`}
 
 /* CCTV 그림 */
 function scene(c,li,e,mk){const W=360,H=170,hue=(e.r*47+c.seed*13)%360;let g='';
@@ -163,11 +175,11 @@ function fig(s){const co=s.coat<0?'#77818a':DATA.coats[s.coat][1],h=DATA.hats[s.
 /* 자료 */
 function slotTxt(c,s){return hhmm(c.base+s*10)+'대'}
 function docH(c,d){const n=p=>c.sus[p].name;let h='',b='';switch(d.type){
- case'ref':h='표준 시각 자료 (정확함)';b=`<p class="big"><span class="num">${hhmm(d.t)}</span> ${DATA.events[d.k].ref}</p><p class="sml">모든 시계를 맞추는 기준입니다. 다른 수사관의 기록에 같은 일이 있는지 물어보세요.</p>`;break;
- case'store':h='도구 보관 목록';b=`<table>${d.list.map(i=>{const w=c.weapons[i];return`<tr><td>${w.i} ${w.name}</td><td>${c.rooms[w.room].name}</td><td>${DATA.residues[w.r]}</td></tr>`}).join('')}</table><p class="sml">보관 장소, 쓰면 남는 흔적</p>`;break;
+ case'ref':h='표준 시각 자료 (정확함)';b=`<p class="big"><span class="num">${hhmm(d.t)}</span> ${DATA.events[d.k].ref}</p><p class="sml">모든 시계를 맞추는 기준입니다. 다른 수사관의 기록에 같은 일이 있는지 물어보세요.</p>${UI.rev?'':'<button class="pb" data-a="shref">공통 시각표에 올리기</button>'}`;break;
+ case'store':h='도구가 원래 있던 곳 (범행 전)';b=`<table><tr><td>도구</td><td>원래 있던 방</td><td>상처에 남는 흔적</td></tr>${d.list.map(i=>{const w=c.weapons[i];return`<tr><td>${w.i} ${w.name}</td><td>${c.rooms[w.room].name}</td><td>${DATA.residues[w.r]}</td></tr>`}).join('')}</table><p class="sml">범인은 <b>범행 전에</b> 이 방에 들러 도구를 가져갔습니다. 흔적은 검시 보고 ②와 맞춰 보세요.</p>`;break;
  case'autopsy':h=d.part?'검시 보고 ②':'검시 보고 ①';b=`<p class="big">${d.part?`상처에서 ${josa(DATA.residues[c.residue],'이','가')} 나왔습니다.`:DATA.wounds[c.wound]+'가 있습니다.'}</p>`;break;
  case'codes':h=d.k==='ap'?'무선 접속 지점(AP) 위치표':'출입 단말기 위치표';b=`<table>${d.rooms.map(r=>`<tr><td class="num">${c.codes[d.k][r]}</td><td>${c.rooms[r].icon} ${c.rooms[r].name}</td></tr>`).join('')}</table>`;break;
- case'say':{const t=d.evk?DATA.events[d.evk].said:hhmm(c.base+d.s*10)+'에서 '+hhmm(c.base+d.s*10+9)+' 사이에';const r=c.rooms[d.r].name;h=n(d.p)+'의 진술';b=`<p class="big">“${t} 저는 ${d.w>=0?`${josa(n(d.w),'과','와')} 같이 `:''}${r}에 있었어요.”</p>`}break;
+ case'say':{const t=d.evk?DATA.events[d.evk].said:hhmm(c.base+d.s*10)+'에서 '+hhmm(c.base+d.s*10+9)+' 사이에';const r=c.rooms[d.r].name;h=n(d.p)+'의 진술';b=`<p class="big">“${t} 저는 ${d.w>=0?`${josa(n(d.w),'과','와')} 같이 `:''}${r}에 있었어요.”</p>${UI.rev?'':`<button class="pb" data-a="pinsay:${d.id}">📌 수사판에 진술로 올리기</button>`}`}break;
  case'motive':h='피해자의 비밀 수첩';b=`<table>${d.list.map(p=>`<tr><td>${d.k==='look'?c.look(c.sus[p]):d.k==='card'?'카드 '+c.sus[p].card:esc(c.sus[p].nick)}</td><td>${c.motives[p]}</td></tr>`).join('')}</table>`;break;
  case'lab':h='감식반 긴급 소견';b=`<p class="big">${d.tricks[0]==='A'?'조작된 기록은 없습니다. 범행 시각에 행방이 빈 사람을 찾으세요.':d.tricks.map(t=>({B:'누군가의 출입카드가 주인 없이 움직였습니다.',C:'누군가의 휴대폰이 주인과 떨어져 있었습니다.',D:'도둑맞은 출입카드가 있습니다.',H:'도둑맞은 휴대폰이 있습니다.',E:'스마트워치가 멈춘 시각을 그대로 믿지 마세요.',F:'시신이 발견된 방은 범행 현장이 아닙니다.',G:'기록 장치 하나의 시계가 도중에 바뀌었습니다.'}[t])).join('<br>')}</p>`}
  return`<div class="card ${UI.fresh&&UI.fresh.has(d.id)?'new':''}"><h3>${h}</h3>${b}</div>`}
@@ -179,16 +191,16 @@ function pub(c){return`<h2>모두가 아는 정보</h2><div class="box"><p>${esc
 /* 수사판 */
 function tBoard(c,s){const cell={};for(const k in S.board){const m=S.board[k];if(m.p>=0&&m.s>=0)(cell[m.s+'-'+m.p]=cell[m.s+'-'+m.p]||[]).push(m)}
  return`<div class="lh"><h2>수사판</h2><span class="dim sml">모두 함께 봅니다</span></div><table class="bd"><tr><th></th>${c.sus.map((x,p)=>`<th><button class="${['','x1','x2'][S.cross['K'+p]||0]}" data-a="cross:K${p}">${x.name}</button></th>`).join('')}</tr>
- ${range(9).map(t=>`<tr><th><button class="num ${S.cross['T'+t]===1?'t1':S.cross['T'+t]?'x2':''}" data-a="slot:${t}">${hhmm(c.base+t*10)}</button></th>${c.P.map(p=>{const m=cell[t+'-'+p]||[],rs=[...new Set(m.map(x=>x.r))];return`<td><button class="${rs.length>1?'b2':rs.length?'b1':''}" data-a="cell:${t}:${p}" aria-label="${c.sus[p].name} ${slotTxt(c,t)}">${rs.length>1?'<i>⚠️</i>어긋남':rs.length?`<i>${c.rooms[rs[0]].icon}</i>${c.rooms[rs[0]].name}`:''}</button></td>`}).join('')}</tr>`).join('')}</table>
- <p class="sml dim">이름을 누르면 의심(빨강), 제외(흐림)로 바뀝니다. 시각을 누르면 그 시각의 영상 기록을 모아 봅니다. 빨간 칸은 두 기록이 서로 다른 방을 가리킨다는 뜻입니다.</p>
+ ${range(9).map(t=>`<tr><th><button class="num ${S.cross['T'+t]===1?'t1':S.cross['T'+t]?'x2':''}" data-a="slot:${t}">${hhmm(c.base+t*10)}</button></th>${c.P.map(p=>{const m=cell[t+'-'+p]||[];const sy=[...new Set(m.filter(x=>x.k==='say').map(x=>x.r))],re=[...new Set(m.filter(x=>x.k!=='say').map(x=>x.r))],rm=r=>`<i>${c.rooms[r].icon}</i>${c.rooms[r].name}`,df=re.length===1&&sy.some(r=>r!==re[0])||!re.length&&sy.length>1;return`<td><button class="${re.length>1?'b2':df?'b3':re.length?'b1':sy.length?'b4':''}" data-a="cell:${t}:${p}" aria-label="${c.sus[p].name} ${slotTxt(c,t)}">${re.length>1?'<i>⚠️</i>어긋남':df?`<i>💬⚠️</i>${re.length?c.rooms[re[0]].name:'진술 다름'}`:re.length?rm(re[0]):sy.length?`<i>💬</i>${c.rooms[sy[0]].name}`:''}</button></td>`}).join('')}</tr>`).join('')}</table>
+ <p class="sml dim">이름을 누르면 의심(빨강), 제외(흐림)로 바뀝니다. 시각을 누르면 그 시각의 영상 기록을 모아 봅니다. </p><div class="lg"><span><i class="b1"></i>기록</span><span><i class="b4"></i>진술만 있음</span><span><i class="b2"></i>기록끼리 어긋남</span><span><i class="b3"></i>기록과 진술이 다름</span></div>${evtList().length?`<h3>공통 시각표</h3><div class="box" style="gap:4px">${evtList().map(x=>`<p>${evtTxt(x)}</p>`).join('')}</div>`:''}
  <h3>도구 표시</h3><div class="gr">${c.weapons.map((w,i)=>`<button style="${['','background:#54271f','opacity:.35;text-decoration:line-through'][S.cross['W'+i]||0]}" data-a="cross:W${i}">${w.i} ${w.name}</button>`).join('')}</div>`}
 
 /* 제출 */
 function opts(c,q){return q==='K'||q==='L'?c.sus.map((x,i)=>[i,x.name]):q==='T'?range(9).map(i=>[i,slotTxt(c,i)]):q==='W'?c.weapons.map((w,i)=>[i,w.i+' '+w.name]):c.motives.map((m,i)=>[i,m]).sort((a,b)=>a[1]<b[1]?-1:1)}
-function tAns(c,s){const q=c.seats[s].q,L=loc(),pk=L.pick[s]=L.pick[s]||{},sealed=!!S.ans[s];
- return`<h2>내가 맡은 질문</h2>${q.map((k,j)=>`<div class="box"><h3 style="font-size:19px">${QN[k]}</h3><div class="gr">${opts(c,k).map(([i,t])=>`<button class="${pk[j]===i?'on':''}" ${sealed?'disabled':''} data-a="pick:${j}:${i}">${t}</button>`).join('')}</div></div>`).join('')}
- ${sealed?`<button class="btn" data-a="unseal">봉인 풀고 고치기</button>`:`<button class="btn red" data-a="seal" ${q.every((_,j)=>typeof pk[j]==='number')?'':'disabled'}>답을 봉인하기</button>`}
- <div class="box"><h3>봉인 현황 ${Object.keys(S.ans).length}/${S.n}</h3><div>${range(S.n).map(i=>`<div class="seat"><span class="dot" style="background:${SC[i]}">${i+1}</span><b>${esc(nameOf(i))}<small class="dim" style="display:block;font-weight:500">${c.seats[i].q.map(k=>QN[k]).join(' ')}</small></b><span>${S.ans[i]?'✉️ 봉인':'고민 중'}</span></div>`).join('')}</div><p class="sml dim">모두 봉인하면 바로 채점합니다. 틀리면 몇 개가 맞았는지만 알려 줍니다.</p></div>`}
+function tAns(c,s){const q=c.seats[s].q,L=loc(),pk=UI.rev?S.ans[s]||{}:L.pick[s]=L.pick[s]||{},sealed=UI.rev||!!S.ans[s];
+ return`<h2>내가 맡은 질문</h2>${q.map((k,j)=>`<div class="box"><h3 style="font-size:19px">${QN[k]}</h3><div class="gr">${opts(c,k).map(([i,t])=>`<button class="${pk[j]===i?'on':''}" ${sealed?'disabled':''} data-a="pick:${j}:${i}">${t}</button>`).join('')}</div>${UI.rev&&UI.open?`<p style="color:var(--ok);font-weight:700">정답: ${opts(c,k).find(o=>o[0]===answerOf(c,k))[1]}</p>`:''}${S.bad.includes(k)&&!UI.rev?'<p style="color:#ffb3a6;font-weight:700">지난번 답이 틀렸습니다.</p>':''}${range(S.hint[k]||0).map(i=>`<p class="hn">💡 ${esc(hintOf(c,k,i+1))}</p>`).join('')}${(S.hint[k]||0)<2&&!UI.rev?`<button class="rs" data-a="hint:${k}">본부에 힌트 요청 ${(S.hint[k]||0)+1}/2${costT(S.cf.hc)}</button>`:''}</div>`).join('')}
+ ${UI.rev?'':sealed?`<button class="btn" data-a="unseal">봉인 풀고 고치기</button>`:`<button class="btn red" data-a="seal" ${q.every((_,j)=>typeof pk[j]==='number')?'':'disabled'}>답을 봉인하기</button>`}
+ <div class="box"><h3>봉인 현황 ${Object.keys(S.ans).length}/${S.n}</h3><div>${range(S.n).map(i=>`<div class="seat"><span class="dot" style="background:${SC[i]}">${i+1}</span><b>${esc(nameOf(i))}<small class="dim" style="display:block;font-weight:500">${c.seats[i].q.map(k=>QN[k]).join(' ')}</small></b><span>${S.ans[i]?'✉️ 봉인':'고민 중'}</span></div>`).join('')}</div><p class="sml dim">모두 봉인하면 바로 채점합니다. 틀리면 ${S.cf.rv?'어느 질문이 틀렸는지':'몇 개가 맞았는지만'} 알려 줍니다.</p></div>`}
 
 /* 겹쳐 뜨는 화면 */
 function vLayer(){if(!S)return UI.sheet==='dev'?`<div class="sh" data-a="close"><div role="dialog" data-a="noop">${devH()}<button class="btn" data-a="close">닫기</button></div></div>`:'';
@@ -206,7 +218,9 @@ function vLayer(){if(!S)return UI.sheet==='dev'?`<div class="sh" data-a="close">
  else if(f==='seed')b=`<h2>사건 번호 입력</h2><p class="dim">번호, 단계, 인원이 모두 같으면 언제나 같은 사건입니다.</p><input class="inp num" id="sd" inputmode="numeric" maxlength="6" aria-label="사건 번호" placeholder="1~999999"><button class="btn pri" data-a="seedok">이 사건으로 정하기</button><button class="btn" data-a="sheet:cfg">사건 설정으로 돌아가기</button>`;
  else if(f.t==='tag'){const cur=tagOf(f.li,f.k),l=c.logs[f.li],x=c.sus.find(x=>lookKey(x)===f.k);b=`<h2>${l.kind==='cctv'?'이 사람은 누구일까요?':(l.kind==='card'?'카드 ':'')+esc(f.k)+'의 주인은?'}</h2>${x&&l.kind==='cctv'?`<div class="row" style="background:#2b3940;border-radius:12px"><svg viewBox="-50 -112 100 118" style="height:170px">${fig(x)}</svg><p style="flex:2;font-size:18px;font-weight:700">${c.look(x)}</p></div>`:''}<p class="dim">다른 수사관에게 물어보세요.</p><div class="gr">${c.sus.map((y,i)=>`<button class="${cur===i?'on':''}" data-a="settag:${i}">${y.name}</button>`).join('')}</div>${cur>=0?`<button class="btn" data-a="settag:-1">이름 지우기</button>`:''}`}
  else if(f.t==='rcode'){const cur=loc().rc[f.k];b=`<h2>${f.k}는 어느 방일까요?</h2><p class="dim">다른 수사관이 위치표를 가지고 있습니다.</p><div class="gr">${c.rooms.map((r,i)=>`<button class="${cur===i?'on':''}" data-a="setrc:${i}">${r.icon} ${r.name}</button>`).join('')}</div>`}
- else if(f.t==='cell'){const ms=Object.entries(S.board).filter(([,m])=>m.s===f.s&&m.p===f.p);b=`<h2>${c.sus[f.p].name}, ${slotTxt(c,f.s)}</h2>${ms.map(([k,m])=>`<div class="seat"><span class="dot" style="background:${SC[m.by]}">${m.by+1}</span><b>${KI[m.k]} ${c.rooms[m.r].name}</b><button class="btn sm" data-a="unmark:${k}">지우기</button></div>`).join('')||'<p class="dim">아직 올라온 기록이 없습니다.</p>'}<h3>직접 적기</h3><div class="gr">${c.rooms.map((r,i)=>`<button data-a="mark:${i}">${r.icon} ${r.name}</button>`).join('')}</div>`}
+ else if(f.t==='cell'){const ms=Object.entries(S.board).filter(([,m])=>m.s===f.s&&m.p===f.p);b=`<h2>${c.sus[f.p].name}, ${slotTxt(c,f.s)}</h2>${ms.map(([k,m])=>`<div class="seat"><span class="dot" style="background:${SC[m.by]}">${m.by+1}</span><b>${KI[m.k]} ${c.rooms[m.r].name}<small class="dim" style="display:block;font-weight:500">${KN[m.k]}</small></b><button class="btn sm" data-a="unmark:${k}">지우기</button></div>`).join('')||'<p class="dim">아직 올라온 기록이 없습니다.</p>'}<h3>직접 적기</h3><div class="seg"><button class="${UI.mk!=='say'?'on':''}" data-a="mk:hand">✋ 기록</button><button class="${UI.mk==='say'?'on':''}" data-a="mk:say">💬 진술</button></div><p class="sml dim">${UI.mk==='say'?'본인이나 다른 사람이 말한 장소입니다.':'영상, 카드, 휴대폰에서 확인한 장소입니다.'}</p><div class="gr">${c.rooms.map((r,i)=>`<button data-a="mark:${i}">${r.icon} ${r.name}</button>`).join('')}</div>`}
+ else if(f.t==='clk'){const e=c.logs[f.li].e.find(x=>x.id===f.id),L=evtList();b=`<h2>이 일은 실제로 몇 시였나요?</h2><p class="ev">${DATA.events[e.k][c.logs[f.li].kind]}</p>${L.length?`<h3>공통 시각표에서 고르기</h3><div class="gr" style="grid-template-columns:1fr">${L.map(x=>`<button data-a="clkset:${x.t}">${evtTxt(x)}</button>`).join('')}</div><p class="sml dim">내 기록과 같은 일을 고르세요.</p>`:''}<h3>직접 넣기</h3><div class="stp"><button data-a="clkstep:-10">−10</button><button data-a="clkstep:-1">−1</button><b class="num">${hhmm(f.cur)}</b><button data-a="clkstep:1">+1</button><button data-a="clkstep:10">+10</button></div><p class="dim" style="text-align:center">기기에 적힌 시각 <span class="num">${hhmm(e.shown)}</span></p><button class="btn pri" data-a="clkset:${f.cur}">이 시각으로 맞추기</button>`}
+ else if(f.t==='offs'){const v=offOf(f.k);b=`<h2>시계 오차 직접 조절</h2><p class="v" style="text-align:center;font-size:20px;font-weight:800;color:var(--am)">${v?'실제보다 '+offTxt(v):'오차 없음'}</p><div class="stp"><button data-a="dial:-10">−10</button><button data-a="dial:-1">−1</button><button data-a="dial:0">0</button><button data-a="dial:1">+1</button><button data-a="dial:10">+10</button></div>`}
  else if(f.t==='slot'){const fr=Object.entries(S.board).filter(([k,m])=>m.s===f.s&&k.endsWith('/f'));b=`<h2>${slotTxt(c,f.s)} 영상 기록</h2>${fr.map(([k,m])=>{const id=k.split('/')[0],w=Object.entries(S.board).filter(([q,x])=>q.startsWith(id+'/')&&x.p>=0).map(([,x])=>c.sus[x.p].name);return`<p>🎥 <b>${c.rooms[m.r].name}</b>: ${w.length?w.join(', ')+'만 있었음':'용의자 없음'}</p>`}).join('')||'<p class="dim">이 시각의 영상이 아직 올라오지 않았습니다. CCTV 담당 수사관이 사람마다 이름을 붙이고 📌을 누르면 여기에 모입니다.</p>'}<button class="btn" data-a="cross:T${f.s}">범행 시각 표시 바꾸기 (표시 → 제외 → 지움)</button>`}
  return h+`<div class="sh" data-a="close"><div role="dialog" data-a="noop">${b}<button class="btn" data-a="close">닫기</button></div></div>`}
 
@@ -217,6 +231,7 @@ function vEnd(){const c=theCase(),win=S.out==='win',R=c.report,i=Math.min(UI.rep
  <p style="text-align:center;font-size:18px">${win?`수사 등급 <b style="font-size:34px;color:var(--am)">${rank()}</b>${S.tm===3?'':`<br>남은 시간 ${mmss(S.left)}`}`:S.why==='time'?'수사 시간이 모두 지났습니다.':S.why==='give'?'수사를 포기했습니다.':'추리 기회를 모두 썼습니다.'}</p>
  ${S.diff===3?`<p style="text-align:center">다음 사건은 <b class="num" style="font-size:24px;color:var(--am)">${S.al}단계</b>${S.st>1?` · ${S.st}건 연속 해결 중`:''}</p>`:''}
  ${!S.solo&&win&&bb.b?`<p class="dim" style="text-align:center">기록왕 ${esc(nameOf(bb.k))} · 절약왕 ${esc(nameOf(bl.k))}</p>`:''}
+ <button class="btn" data-a="rev">추리 화면 다시 보기</button>${!win&&isHost()?`<button class="btn red" data-a="cont">같은 사건에 한 번 더 도전</button><p class="sml dim" style="text-align:center">진상을 보기 전에 누르세요. 추리 기회 1번을 더 받고, 남은 시간이 10분보다 적으면 10분으로 채웁니다.</p>`:''}
  <h2>사건의 재구성</h2><p class="dim">${esc(c.title)}</p>${R.slice(0,i).map(([h,t])=>`<div class="rp"><h3>${h}</h3><p>${esc(t)}</p></div>`).join('')}
  ${i<R.length?`<button class="btn pri" data-a="rep">${i?'다음 진상':'진상 보기'} (${i+1}/${R.length})</button><button class="btn sm" data-a="repall">한꺼번에 보기</button>`:`<div class="box"><h3>범인의 계획</h3>${(c.plan.length?c.plan:['A']).map(t=>`<p><b>${MOVES[t][0]} ${MOVES[t][1]}</b></p>`).join('')}<p class="dim sml">${esc(caseNo())}</p></div>`}
  ${isHost()?`<button class="btn ${i<R.length?'':'pri'}" data-a="again">다음 사건 준비하기</button>`:'<p class="dim" style="text-align:center">방장이 다음 사건을 준비할 수 있습니다.</p>'}<button class="btn sm" data-a="askleave">나가기</button></div>`}
@@ -225,18 +240,16 @@ const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+'
 /* ---- 1초마다 ---- */
 let LB=0;
 function tickUI(){document.querySelectorAll('[data-ck]').forEach(e=>{const d=new Date();e.textContent=hhmm(d.getHours()*60+d.getMinutes()+ +e.dataset.ck)});
- if(!S||S.phase!=='play')return;const t=$('#tm');if(!t)return;const r=remain(),un=S.tm===3;t.textContent=un?mmss(elapsed()+S.spent):mmss(r);t.classList.toggle('hot',!un&&r<120000);const tt=$('#twt');if(tt&&S.ix)tt.textContent=mmss(S.ix.end-elapsed());const b=$('#tbar');if(b)b.style.width=(un?100:Math.max(0,Math.min(100,r/S.limit*100)))+'%';
+ if(S&&UI.rev&&$('#tm'))$('#tm').textContent=mmss(S.tm===3?elapsed()+S.spent:Math.max(0,remain()));if(!S||S.phase!=='play')return;const t=$('#tm');if(!t)return;const r=remain(),un=S.tm===3;t.textContent=un?mmss(elapsed()+S.spent):mmss(r);t.classList.toggle('hot',!un&&r<120000);const tt=$('#twt');if(tt&&S.ix)tt.textContent=mmss(S.ix.end-elapsed());const b=$('#tbar');if(b)b.style.width=(un?100:Math.max(0,Math.min(100,r/S.limit*100)))+'%';
  if(!un&&r<60000&&r>0&&S.run&&Date.now()-LB>950){LB=Date.now();SFX.beat()}
  const c=theCase(),key=S.code+S.seed+S.games+'/'+me(),n=docsOf(c,me()).filter(isIn).length;if(UI.nk!==key){UI.nk=key;UI.newd=n}else if(n>UI.newd){UI.newd=n;SFX.news();buzz([120,80,120]);toast('📨 속보! 새 자료가 도착했습니다',4500);if(!UI.sheet&&!UI.drag)render()}}
 setInterval(tickUI,500);
 
 /* ---- 조작 ---- */
-function setOff(k,v){v=Math.max(-55,Math.min(55,v));loc().off[k]=v;saveL();const c=theCase();const li=parseInt(k);const el=document.getElementById('dv'+k);if(el)el.textContent=offLbl(v);
- for(const e of c.logs[li].e){const q=document.querySelector(`[data-e="${e.id}"]`);if(q)q.outerHTML=timeH(li,e)}
- const b=document.getElementById('dv'+li+'b');if(b&&loc().off[li+'b']===undefined){b.textContent=offLbl(v);const r=document.querySelector(`[data-d="${li}b"]`);if(r)r.value=v}}
+function setOff(k,v){loc().off[k]=Math.max(-59,Math.min(59,v));saveL()}
 document.addEventListener('fullscreenchange',()=>render());
-document.addEventListener('input',e=>{if(e.target.id==='vol'){DEVS.vol=+e.target.value;$('#vv').textContent=DEVS.vol;saveD();return}const k=e.target.dataset&&e.target.dataset.d;if(k){UI.drag=true;setOff(k,+e.target.value)}});
-document.addEventListener('change',e=>{if(e.target.id==='vol'){render();tone(880,.18,'triangle',.14)}if(e.target.dataset&&e.target.dataset.d){UI.drag=false;render()}});
+document.addEventListener('input',e=>{if(e.target.id==='vol'){DEVS.vol=+e.target.value;$('#vv').textContent=DEVS.vol;saveD();return}});
+document.addEventListener('change',e=>{if(e.target.id==='vol'){render();tone(880,.18,'triangle',.14)}});
 const nmv=()=>{const v=($('#nm')&&$('#nm').value||'').trim();if(!v){toast('이름을 먼저 적어 주세요.');$('#nm')&&$('#nm').focus();return null}LS.s('name',v);return v};
 async function busy(t,f){UI.busy=t;render();try{await f()}catch(e){toast(typeof e==='string'?e:'문제가 생겼습니다. 다시 시도해 주세요.',5000)}UI.busy='';render()}
 function pin(ids){const c=theCase(),out=[];let bad=0,n=0;for(const id of ids){const li=+id.split('-')[0],e=c.logs[li].e.find(e=>e.id===id),m=marksOf(c,li,e);if(!m.l.length)continue;for(const k in S.board)if(k.startsWith(id+'/')&&!m.l.some(x=>x.id===k))out.push({id:k,r:null});if(m.s<0){bad++;continue}n++;out.push(...m.l)}
@@ -255,14 +268,19 @@ const ACT={
  tab:k=>{UI.tab=k;render();scrollTo(0,0)},sheet:k=>{const n=$('#nm');if(!S&&n&&n.value.trim())LS.s('name',n.value.trim());UI.sheet=k;render()},close:()=>{UI.sheet=null;render()},noop:()=>{},
  askleave:()=>{if(S&&S.phase==='lobby'&&!isHost()||S.solo)return leave();UI.sheet='leave';NET.down?leave():render()},leave:()=>{UI.sheet=null;leave()},
  pause:()=>op({t:'pause'}),dev:k=>{DEVS[k]=!DEVS[k];saveD();if(k==='vib')buzz(120);if(k==='wake')wake();render()},zoom:v=>{DEVS.zoom=+v;saveD();render()},mute:()=>{if(DEVS.vol){DEVS.pv=DEVS.vol;DEVS.vol=0}else DEVS.vol=DEVS.pv||70;saveD();render();SFX.tick()},
- cfg:(k,v)=>op({t:'set',cf:{[k]:+v}}),cfreset:()=>op({t:'set',reset:true}),lock:k=>{const L=loc();L.ul=L.ul||{};L.ul[k]=!L.ul[k];saveL();render()},giveup:()=>{UI.sheet=null;op({t:'giveup'})},
- dial:(k,d)=>{const li=parseInt(k),L=loc();setOff(k,(L.off[k]!==undefined?L.off[k]:L.off[li]||0)+ +d);render()},
+ cfg:(k,v)=>op({t:'set',cf:{[k]:+v}}),cfreset:()=>op({t:'set',reset:true}),giveup:()=>{UI.sheet=null;op({t:'giveup'})},
+ rev:()=>{UI.rev=true;UI.open=S.out==='win'||UI.rep>=theCase().report.length;if(!S.solo)UI.seat=NET.me;render()},revoff:()=>{UI.rev=false;render()},cont:()=>op({t:'cont'}),hint:q=>solop({t:'hint',q}),
+ clk:id=>{const li=parseInt(id),e=theCase().logs[li].e.find(e=>e.id===id);UI.sheet={t:'clk',li,id,cur:fix(li,e)};render()},clkstep:d=>{UI.sheet.cur+=+d;render()},
+ clkset:t=>{const f=UI.sheet,l=theCase().logs[f.li],e=l.e.find(e=>e.id===f.id),ad=l.e.findIndex(x=>x.type==='admin'),k=String(f.li)+(ad>=0&&l.e.indexOf(e)>ad?'b':''),v=e.shown-t;if(Math.abs(v)>59)return toast('기기 시각과 1시간 넘게 차이 납니다. 다른 일을 고르지 않았는지 확인하세요.');setOff(k,v);UI.sheet=null;shareSeg(k);toast('시계를 맞췄습니다. 공통 시각표에도 올렸습니다.',2200);render()},
+ share:k=>{shareSeg(k);toast('공통 시각표에 올렸습니다.',1800)},shref:()=>{const r=theCase().ref;solop({t:'evt',src:'ref',l:[{k:r.k,t:r.t}]});toast('공통 시각표에 올렸습니다.',1800)},
+ offs:k=>{UI.sheet={t:'offs',k};render()},dial:d=>{const k=UI.sheet.k;setOff(k,+d?offOf(k)+ +d:0);render()},mk:k=>{UI.mk=k;render()},
+ pinsay:id=>{const c=theCase(),d=c.seats[me()].docs.find(d=>d.id===id);let s=d.s;if(d.evk){const x=evtList().find(x=>x.k===d.evk);if(!x)return toast(`‘${DATA.events[d.evk].name}’이 몇 시였는지 먼저 공통 시각표에 올려야 합니다.`,4500);s=slotOf(c,x.t);if(s<0)return toast('공통 시각표의 시각이 사건 시간대를 벗어났습니다.')}solop({t:'mark',l:[{id:`y${me()}-${d.id}/y`,s,p:d.p,r:d.r,k:'say'}]});toast('진술로 올렸습니다.',1800)},
  clock:li=>solop({t:'clock',li:+li}),restore:id=>solop({t:'restore',id}),
  tag:(li,k)=>{UI.sheet={t:'tag',li:+li,k};render()},settag:i=>{const f=UI.sheet,L=loc(),k=f.li+':'+f.k;if(+i<0)delete L.tag[k];else{for(const q in L.tag)if(q.startsWith(f.li+':')&&L.tag[q]===+i)delete L.tag[q];L.tag[k]=+i}saveL();UI.sheet=null;render()},
  rcode:k=>{UI.sheet={t:'rcode',k};render()},setrc:i=>{loc().rc[UI.sheet.k]=+i;saveL();UI.sheet=null;render()},
  pin:id=>pin([id]),pinall:li=>pin(theCase().logs[li].e.map(e=>e.id)),
  cross:k=>{if(k[0]==='T')UI.sheet=null;op({t:'cross',k});render()},cell:(s,p)=>{UI.sheet={t:'cell',s:+s,p:+p};render()},slot:s=>{UI.sheet={t:'slot',s:+s};render()},
- mark:r=>{const f=UI.sheet;UI.sheet=null;solop({t:'mark',l:[{id:`m${me()}-${f.s}-${f.p}/h`,s:f.s,p:f.p,r:+r,k:'hand'}]});render()},unmark:k=>op({t:'mark',l:[{id:k,r:null}]}),
+ mark:r=>{const f=UI.sheet;UI.sheet=null;solop({t:'mark',l:[{id:`m${me()}-${f.s}-${f.p}/${UI.mk==='say'?'y':'h'}`,s:f.s,p:f.p,r:+r,k:UI.mk==='say'?'say':'hand'}]});render()},unmark:k=>op({t:'mark',l:[{id:k,r:null}]}),
  pick:(j,i)=>{const L=loc();(L.pick[me()]=L.pick[me()]||{})[j]=+i;saveL();render()},
  seal:()=>{const p=loc().pick[me()],n=theCase().seats[me()].q.length;solop({t:'ans',a:range(n).map(j=>p[j])})},unseal:()=>solop({t:'ans',a:null}),
  rep:()=>{UI.rep++;render();scrollTo(0,document.body.scrollHeight)},repall:()=>{UI.rep=99;render()},again:()=>op({t:'again'})};

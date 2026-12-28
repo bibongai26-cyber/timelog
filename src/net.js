@@ -1,12 +1,12 @@
 /* 방장 기기가 진행 상태(S)를 관리하고, 나머지 기기는 명령만 보냅니다. */
-const PFX='tls1-',VER=3; // VER: 기기끼리 같은 판의 게임인지 확인. 규칙이나 생성기를 바꾸면 올릴 것
+const PFX='tls1-',VER=4; // VER: 기기끼리 같은 판의 게임인지 확인. 규칙이나 생성기를 바꾸면 올릴 것
 const LS={g(k,d){try{const v=localStorage.getItem('tls-'+k);return v===null?d:JSON.parse(v)}catch(_){return d}},s(k,v){try{localStorage.setItem('tls-'+k,JSON.stringify(v))}catch(_){}},d(k){try{localStorage.removeItem('tls-'+k)}catch(_){}}};
 const NET={mode:'',peer:null,conn:null,conns:new Map(),code:'',me:-1,rx:0,down:false,gen:0};
 let S=null,RXAT=0; // S: 공유 상태, RXAT: S.el을 받은 내 기기 시각
 const TOKEN=(()=>{let t=null;try{t=sessionStorage.getItem('tls-tok')}catch(_){}if(!t)t=LS.g('tok',null);if(!t)t=Math.random().toString(36).slice(2)+Date.now().toString(36);LS.s('tok',t);try{sessionStorage.setItem('tls-tok',t)}catch(_){}return t})();
 function popt(){const q=new URLSearchParams(location.search),o={debug:0};if(q.get('peerhost')){o.host=q.get('peerhost');o.port=+(q.get('peerport')||9000);o.path='/';o.secure=false}return o}
 
-const BASEMIN=[15,22,28],TM=[1.5,1,.75,0],TMN=['여유','기본','긴박','무제한'],DN=['쉬움','보통','어려움','무한 수사'],FLV=[2,5,8];
+const BASEMIN=[30,35,40],TM=[1.5,1,.75,0],TMN=['여유','기본','긴박','무제한'],DN=['쉬움','보통','어려움','무한 수사'],FLV=[1,4,8];
 /* 대기실 '사건 설정'. [값, 표시] 목록에 있는 값만 허용한다. d는 기본값 */
 const CFG={
  rl:{n:'자료 공개 시간',d:1,o:[[0,'처음부터'],[.5,'빠르게'],[1,'기본'],[1.5,'늦게']]},
@@ -15,7 +15,9 @@ const CFG={
  tr:{n:'추리 기회',d:2,o:[[1,'1번'],[2,'2번'],[3,'3번'],[5,'5번']]},
  wr:{n:'오답 벌점',d:3,o:[[0,'없음'],[1,'1분'],[3,'3분'],[5,'5분']]},
  rc:{n:'기록 복원 비용',d:1,o:[[0,'없음'],[1,'1분'],[2,'2분'],[3,'3분']]},
- cc:{n:'시계 감정 비용',d:2,o:[[0,'없음'],[1,'1분'],[2,'2분'],[4,'4분']]}};
+ cc:{n:'시계 감정 비용',d:2,o:[[0,'없음'],[1,'1분'],[2,'2분'],[4,'4분']]},
+ hc:{n:'힌트 비용',d:2,o:[[0,'없음'],[1,'1분'],[2,'2분'],[3,'3분']]},
+ rv:{n:'오답 안내',d:1,o:[[1,'틀린 질문까지'],[0,'맞힌 개수만']]}};
 const cfDef=()=>Object.fromEntries(Object.entries(CFG).map(([k,c])=>[k,c.d]));
 const cfOk=c=>{const r=cfDef();for(const k in r)if(c&&CFG[k].o.some(o=>o[0]===c[k]))r[k]=c[k];return r};
 const saveCf=()=>LS.s('cfg',{diff:S.diff,tm:S.tm,cf:S.cf});
@@ -33,7 +35,7 @@ function apply(seat,m){
  switch(m.t){
  case'set':if(!host||!lob)return;if('diff'in m)S.diff=m.diff;if('tm'in m)S.tm=m.tm;if(m.cf)S.cf=cfOk({...S.cf,...m.cf});if(m.reset){S.cf=cfDef();S.tm=1}saveCf();if('al'in m){S.al=Math.max(1,m.al);S.st=0;saveLv()}if('seed'in m){S.seed=m.seed;S.fixed=true}break;
  case'kick':if(!host||!lob||!m.i)return;{const s=S.seats[m.i];if(!s)return;S.seats.splice(m.i,1);for(const[c,t]of NET.conns)if(t===s.tok){try{c.send({t:'kicked'})}catch(_){}}}break;
- case'open':if(!host||!lob)return;{const n=S.solo?4:S.seats.length;if(n<3||n>5)return;S.n=n;S.lv=lvNow();S.ix=null;S.phase='brief';S.ready=[];S.board={};S.cross={};S.ans={};S.res={};S.app={};S.tries=S.cf.tr;S.spent=0;S.el=0;S.run=false;S.pause=false;S.feed=[];S.stat=S.seats.map(()=>({r:0,b:0}));if(S.solo)S.stat=[0,1,2,3].map(()=>({r:0,b:0}));
+ case'open':if(!host||!lob)return;{const n=S.solo?4:S.seats.length;if(n<3||n>5)return;S.n=n;S.lv=lvNow();S.ix=null;S.phase='brief';S.ready=[];S.board={};S.cross={};S.ans={};S.res={};S.app={};S.evt={};S.hint={};S.bad=[];S.games++;S.tries=S.cf.tr;S.spent=0;S.el=0;S.run=false;S.pause=false;S.feed=[];S.stat=S.seats.map(()=>({r:0,b:0}));if(S.solo)S.stat=[0,1,2,3].map(()=>({r:0,b:0}));
   S.base=baseMs(S.lv,n);S.limit=S.tm===3?1e12:S.base*TM[S.tm];S.ref=S.tm===3?S.base:S.limit;S.wrong=0;planTwists()}break;
  case'ready':if(S.phase!=='brief')return;if(!S.ready.includes(seat))S.ready.push(seat);if(S.solo||S.ready.length>=S.n||m.force&&host){S.phase='play';S.run=true}break;
  case'pause':if(!play)return;S.pause=!S.pause;S.run=!S.pause;S.pby=seat;break;
@@ -42,8 +44,11 @@ function apply(seat,m){
  case'mark':if(!play)return;for(const x of m.l){if(x.r===null)delete S.board[x.id];else{if(!S.board[x.id])S.stat[seat].b++;S.board[x.id]={s:x.s,p:x.p,r:x.r,k:x.k,by:seat}}}break;
  case'cross':if(!play)return;S.cross[m.k]=((S.cross[m.k]||0)+1)%3;break;
  case'ans':if(!play)return;{const nq=theCase().seats[seat].q.length;if(m.a){if(m.a.length!==nq||m.a.some(x=>typeof x!=='number'))return;S.ans[seat]=m.a}else delete S.ans[seat];
-  if(Object.keys(S.ans).length===S.n){S.phase='verdict';S.run=false;const c=theCase();let ok=0,tot=0;c.seats.forEach((s,i)=>s.q.forEach((q,j)=>{tot++;if(S.ans[i][j]===answerOf(c,q))ok++}));S.ok=ok;S.tot=tot;S.tries--;S.vid=(S.vid||0)+1;
+  if(Object.keys(S.ans).length===S.n){S.phase='verdict';S.run=false;const c=theCase();let ok=0,tot=0;S.bad=[];c.seats.forEach((s,i)=>s.q.forEach((q,j)=>{tot++;if(S.ans[i][j]===answerOf(c,q))ok++;else if(S.cf.rv)S.bad.push(q)}));S.ok=ok;S.tot=tot;S.tries--;S.vid=(S.vid||0)+1;
    const win=ok===tot;if(!win)S.wrong++;if(win)S.left=Math.max(0,remain());S.out=win?'win':S.tries?'retry':'lose';clearTimeout(apply.to);apply.to=setTimeout(afterVerdict,verdictMs())}}break;
+ case'evt':if(!play||!Array.isArray(m.l))return;for(const x of m.l)if(DATA.events[x.k]&&Number.isFinite(x.t))S.evt[x.k+'/'+m.src]={k:x.k,t:x.t,by:seat};break; // 공통 시각표
+ case'hint':if(!play||S.pause||!QN[m.q]||(S.hint[m.q]||0)>1)return;S.hint[m.q]=(S.hint[m.q]||0)+1;S.spent+=S.cf.hc*60000;feed(seat,'본부 힌트를 받았습니다',-S.cf.hc);break;
+ case'cont':if(!host||S.phase!=='end'||S.out!=='lose')return;S.phase='play';S.run=true;S.pause=false;S.tries=1;S.ans={};S.out='';S.why='';S.wrong=Math.max(1,S.wrong);if(S.diff===3&&S.pal){S.al=S.pal;S.st=S.pst;saveLv()}if(S.tm!==3&&remain()<600000)S.limit+=600000-remain();break;
  case'giveup':if(!host||!play)return;finish('lose','give');break;
  case'broke':if(!play||!S.ix)return;S.ix=null;feed(seat,'돌발 상황을 지키지 못했습니다. 보너스 없음',0);break;
  case'again':if(!host||S.phase!=='end'&&!m.force)return;S.phase='lobby';S.run=false;S.seed=rndSeed();S.fixed=false;S.out='';S.why='';break;
@@ -55,9 +60,9 @@ const baseMs=(lv,n)=>(BASEMIN[levelOf(lv).tier]+(n===3?4:0))*60000*levelOf(lv).t
 const lvNow=()=>S.diff===3?S.al:FLV[S.diff];
 const saveLv=()=>LS.s('lv',{al:S.al,st:S.st});
 function rank(){return S.wrong?'B':S.tm===3||S.left/S.limit>=.3?'S':'A'}
-function finish(out,why){S.phase='end';S.out=out;S.why=why;S.run=false;S.ix=null;S.games++;if(S.diff===3){if(out==='win'){S.al+=S.tm!==3&&rank()==='S'?2:1;S.st++}else{S.al=Math.max(1,S.al-1);S.st=0}saveLv()}}
+function finish(out,why){S.phase='end';S.out=out;S.why=why;S.run=false;S.ix=null;if(S.diff===3){S.pal=S.al;S.pst=S.st;if(out==='win'){S.al+=S.tm!==3&&rank()==='S'?2:1;S.st++}else{S.al=Math.max(1,S.al-1);S.st=0}saveLv()}}
 /* 돌발 상황: 푸는 방법이 아니라 말하는 방법을 잠깐 바꾼다 */
-function planTwists(){S.tws=[];const w=S.cf.tw;if(!w||S.solo||(S.lv<2&&w<3))return;const T=S.ref,k=Math.max(1,(levelOf(S.lv).tier?2:1)+w-2),pool=TWISTS.map((_,i)=>i).filter(i=>!(S.ltw||[]).includes(i));
+function planTwists(){S.tws=[];const w=S.cf.tw;if(!w||S.solo||(S.lv<3&&w<3))return;const T=S.ref,k=Math.max(1,(levelOf(S.lv).tier?2:1)+w-2),pool=TWISTS.map((_,i)=>i).filter(i=>!(S.ltw||[]).includes(i));
  for(let i=0;i<k;i++){const t=pool.splice(Math.floor(Math.random()*pool.length),1)[0];S.tws.push({t,at:T*(k>1?.25+.4*i/(k-1)+Math.random()*.08:.4+Math.random()*.08),who:Math.floor(Math.random()*S.n)})}S.ltw=S.tws.map(x=>x.t)}
 setInterval(()=>{if(!S||!isHost()||S.phase!=='play'||!S.run)return;hostElapse();
  if(S.ix&&S.el>=S.ix.end){S.ix=null;S.spent-=60000;feed(-1,'돌발 상황을 끝까지 지켰습니다',1);push()}

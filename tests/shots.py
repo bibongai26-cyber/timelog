@@ -31,11 +31,13 @@ async def go():
         for p in ps:await W(p,"S.phase==='play'")
         print('계획',await h.evaluate("theCase().plan.join('')+' '+theCase().title"),[await p.evaluate("theCase().seats[NET.me].logs.map(i=>theCase().logs[i].kind).join()") for p in ps])
         for p,d in zip(ps,ds):await p.screenshot(path=O+f'{d}_log0.png')
-        await h.evaluate("setOff(String(theCase().seats[0].logs[0]),16);ACT.lock(theCase().seats[0].logs[0])");await h.locator('.dial').first.screenshot(path=O+'g_dial.png');await h.evaluate("ACT.lock(theCase().seats[0].logs[0])")
+        for p,d in zip(ps,ds):
+            if await p.locator('[data-a^="clk:"]').count():await h.evaluate("op({t:'evt',src:'ref',l:[{k:theCase().ref.k,t:theCase().ref.t}]})");await p.wait_for_timeout(200);await p.locator('[data-a^="clk:"]').first.click();await p.wait_for_timeout(100);await p.screenshot(path=O+f'{d}_clk.png');print(d,'clk',await p.evaluate(CHK));await p.click('text=닫기')
         for p,d in zip(ps,ds):
             await p.evaluate(SOLVE,True);await p.evaluate("theCase().logs.forEach(l=>l.e.forEach(e=>{}))")
             for x in await p.locator('text=모두 올리기').all():await x.click()
         await h.wait_for_timeout(400)
+        await h.evaluate("for(const x of theCase().say)apply(0,{t:'mark',l:[{id:'y'+x.p+'/y',s:x.s,p:x.p,r:x.r,k:'say'}]})")
         await h.evaluate("S.tws[0].at=0;S.ltw;S.tws[0].t=3");
         for p in ps:await W(p,'!!S.ix')
         for p in ps:await p.evaluate("$('#toast').innerHTML=''")

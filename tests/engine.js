@@ -2,7 +2,7 @@
 const fs=require('fs'),vm=require('vm'),p=__dirname+'/../src/';
 const ctx={module:{exports:{}},Math,console};vm.createContext(ctx);vm.runInContext(fs.readFileSync(p+'data.js','utf8')+fs.readFileSync(p+'engine.js','utf8'),ctx);const{buildCase,solveCase}=ctx.module.exports;
 const N=+process.argv[2]||300;let bad=0;const all=new Set();
-for(const d of [1,2,4,6,8,12,30])for(const n of [3,4,5]){let max=0,ms=0,sum=0,trap=0,cnt=0,comb={},ld=[];
+for(const d of [1,2,3,4,6,8,11,14,30])for(const n of [3,4,5]){let max=0,ms=0,sum=0,trap=0,cnt=0,comb={},ld=[];
  for(let i=0;i<N;i++){const t=Date.now();let c;try{c=buildCase(i*37+5,n,d)}catch(e){bad++;console.log(e.message);continue}
   const dt=Date.now()-t;ms=Math.max(ms,dt);max=Math.max(max,c.tries);sum+=c.tries;comb[c.plan.join('')]=(comb[c.plan.join('')]||0)+1;cnt++;
   const v=solveCase(c);if(!v.ok||v.K!==c.K)bad++;
