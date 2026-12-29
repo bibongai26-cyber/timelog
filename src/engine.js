@@ -9,7 +9,7 @@ function josa(w,a,b){const c=w.charCodeAt(w.length-1);return w+((c>=0xAC00&&c<=0
 /* 단계(lv)는 1부터 끝없이 올라갑니다. 단계가 오를수록 범인이 쓰는 속임수, 손상된 기록, 시계 오차가 늘고 시간은 조금씩 줄어듭니다. */
 function levelOf(lv){const tier=lv<=3?0:lv<=6?1:2,b=(...a)=>a[[1,3,5,6,9,12,15].findIndex(m=>lv<=m)]??a[7];
  // 구간: 1, 2~3, 4~5, 6, 7~9, 10~12, 13~15, 16 이상
- return{tier,np:b(5,5,6,6,6,6,6,6),tools:b(4,5,6,6,6,6,6,6),moves:b([0,1],[1,1],[1,1],[1,2],[2,2],[2,3],[3,3],[3,4]),bad:b(3,9,9,9,9,9,9,9),masks:b(0,1,2,2,2,3,3,4),less:b(2,1,0,0,0,0,0,0),solo:b(.5,.8,.8,1,1,1,1,1),off:tier?Math.min(32,14+lv):20,time:lv<=12?1:Math.max(.7,1-(lv-12)*.02)}}
+ return{tier,np:b(5,5,6,6,6,6,6,6),tools:b(4,5,6,6,6,6,6,6),moves:b([0,1],[1,1],[1,1],[1,2],[2,2],[2,3],[3,3],[3,4]),bad:b(3,9,9,9,9,9,9,9),masks:b(0,1,2,2,2,3,3,4),fill:b(.72,.72,.7,.7,.7,.68,.67,.65),wit:b(1,1,2,2,2,2,2,2),solo:b(.4,.6,.8,1,1,1,1,1),off:tier?Math.min(32,14+lv):20,time:lv<=12?1:Math.max(.7,1-(lv-12)*.02)}}
 /* 범인의 계획: 정해진 트릭을 고르는 대신, 독립된 속임수 재료를 골라 조합한다.
    own: 자기 물건을 다른 방에 두기 / steal: 남의 물건을 현장에 남기기 / clock: 기록 장치 시계 바꾸기 / post: 피해자의 시계를 대신 차기(E) 또는 시신 옮기기(F) */
 function planCrime(R,L){const n=R.i(L.moves[0],L.moves[1]),bag=['card','phone','steal'];if(L.tier)bag.push('clock','post','post2');const pl={own:[],steal:null,clock:false,post:''};
@@ -25,16 +25,17 @@ function buildCase(seed,n,lv){
  throw Error('사건 생성 실패 '+[seed,n,lv]);
 }
 
+const fillT=(R,s,w)=>s.replace(/\{곳\}/g,w).replace(/\{(\d+)-(\d+)\}/g,(_,a,b)=>R.i(+a,+b));
 function attempt(R,n,L,plan){
  const diff=L.tier,g2=plan.post,own=plan.own,stl=plan.steal;
- const set=R.pick(DATA.settings),NP=L.np,P=range(NP),base=60*R.i(18,22),slotT=s=>base+s*10+R.i(0,9);
+ const set=R.pick(DATA.settings),PL=DATA.place[set.name],say1=a=>fillT(R,R.pick(a),PL.w),NP=L.np,P=range(NP),base=60*R.i(18,22),slotT=s=>base+s*10+R.i(0,9);
  const T=g2==='E'?R.i(3,6):R.i(3,6),K=R.i(0,NP-1),inn=P.filter(p=>p!==K);
  const ro=R.sh(range(8)),M=ro[0],F=g2==='F'?ro[1]:M,X=ro[2],free=ro.slice(3);
  // 카메라·카드 단말기가 있는 방
  let cams=[],doors=[];
  if(g2==='E')cams.push(M);if(g2==='F')cams.push(F);if(own.length)cams.push(X);if(own.includes('card'))doors.push(X);if(stl==='card')doors.push(M);
  const nc=n===5?5:4;for(const r of R.sh(range(8)))if(cams.length<nc&&!cams.includes(r)&&r!==M&&r!==F)cams.push(r);
- for(const r of R.sh(range(8)))if(doors.length<4&&!doors.includes(r))doors.push(r);
+ for(const r of R.sh(range(8)))if(doors.length<5&&!doors.includes(r)&&(r!==M||stl==='card'))doors.push(r);
  cams=R.sh(cams);
  // 흉기
  const W0=R.i(0,DATA.weapons.length-1),wt=DATA.weapons[W0],same=range(DATA.weapons.length).filter(i=>i!==W0&&DATA.weapons[i].w===wt.w&&DATA.weapons[i].r===wt.r);
@@ -77,17 +78,21 @@ function attempt(R,n,L,plan){
  const liar=R.pick(inn.filter(p=>p!==B)),vouch=diff>0&&R.p(.5);
  const ls=vouch?T:R.pick(range(NS).filter(s=>s!==T));if(!vouch)trace(liar,ls,true);
  // 사건 공통 이벤트(시계 맞추기용)
- const ets=R.sh(Object.keys(DATA.events)).slice(0,n===5?5:4),es=R.sh(range(NS)).slice(0,ets.length),ev=ets.map((k,i)=>({k,s:es[i],t:slotT(es[i])}));
- // 기록이 비는 곳 만들기: 범행 앞뒤 시각에는 다른 사람이 비어 보이게
- const hole=new Set();for(const s of [T-1,T+1,T2]){if(s<0||s>=NS)continue;R.sh(inn).slice(0,R.i(1,2)).forEach(p=>hole.add(tk(p,s)))}
- // 채우기
+ const ets=R.sh(Object.keys(DATA.events).filter(k=>!PL.no.includes(k))).slice(0,n===5?5:4),es=R.sh(range(NS)).slice(0,ets.length),ev=ets.map((k,i)=>({k,s:es[i],t:slotT(es[i])}));
+ // 수사판에서 끝까지 비는 칸(hole)을 먼저 정하고, 나머지는 어느 기록에든 남긴다.
+ // 범행 앞뒤 시각에는 주로 다른 사람 한 명만 비게 해서, 시각을 잘못 짚으면 엉뚱한 사람이 의심받는다.
+ const has=(p,s)=>frames.has(fk(loc[p][s],s))||cards.has(tk(p,s))||phones.has(tk(p,s));
+ const hole=new Set(),dig=(s,who)=>{const c=who.filter(p=>!hole.has(tk(p,s))&&!has(p,s)&&!(p===K&&s===T));if(!c.length)return false;hole.add(tk(R.pick(c),s));return true};
+ for(const s of new Set([T-1,T+1,T2]))if(s>=0&&s<NS){dig(s,inn);if(R.p(.35))dig(s,inn)}
+ const want=Math.round(NP*NS*(1-L.fill));for(const s of R.sh(range(NS)))if(s!==T&&hole.size<want&&!P.some(p=>hole.has(tk(p,s))))dig(s,P);
+ for(let g=0;g<200&&hole.size<want;g++){const s=R.i(0,NS-1);if(s!==T&&(g>99||Math.abs(s-T)>1&&s!==T2))dig(s,P)}
+ // 채우기: 아직 비어 있는 칸을 영상 → 카드 → 휴대폰 순으로 골고루 메운다
  const canF=(r,s)=>!(r===M&&s>=T)&&!(r===F&&s>T)&&!(r===M&&g2==='E')&&!P.some(p=>loc[p][s]===r&&hole.has(tk(p,s)));
- const nf=(n===5?14:diff?10:9)-L.less,no=(n===3?9:diff?11:10)-L.less;
- const fl=R.sh(cams.flatMap(r=>range(NS).map(s=>[r,s])));fl.sort((a,b)=>occ(b)-occ(a));function occ([r,s]){return P.some(p=>loc[p][s]===r)?1:0}
- for(const[r,s]of fl){if(frames.size>=nf)break;if(canF(r,s)&&(occ([r,s])||R.p(.5)))addF(r,s)}
- const all=R.sh(P.flatMap(p=>range(NS).map(s=>[p,s])));
- for(const[p,s]of all){if(cards.size>=no)break;if(!(p===K&&s===T)&&!hole.has(tk(p,s))&&doors.includes(loc[p][s])&&loc[p][s]!==M)addC(p,s)}
- for(const[p,s]of all){if(phones.size>=no)break;if(!(p===K&&s===T)&&!hole.has(tk(p,s))&&(loc[p][s]!==M||s<T-1))addP(p,s)}
+ const need=(r,s)=>P.filter(p=>loc[p][s]===r&&!has(p,s)).length,spot=R.sh(cams.flatMap(r=>range(NS).map(s=>[r,s])));
+ for(const[r,s]of spot.filter(([r,s])=>s!==T&&canF(r,s)&&!P.some(p=>loc[p][s]===r)).slice(0,R.i(1,2)))addF(r,s); // 빈 방 영상도 섞는다
+ for(let nf=n===5?18:diff?15:13;frames.size<nf;){let b=null,m=0;for(const[r,s]of spot)if(!frames.has(fk(r,s))&&canF(r,s)){const k=need(r,s);if(k>m){m=k;b=[r,s]}}if(!b)break;addF(...b)}
+ const rest=R.sh(P.flatMap(p=>range(NS).map(s=>[p,s]))).filter(([p,s])=>!(p===K&&s===T)&&!hole.has(tk(p,s))&&!has(p,s)),dr=([p,s])=>doors.includes(loc[p][s]);
+ for(const[p,s]of rest)if(!dr([p,s]))addP(p,s);for(const[p,s]of rest)if(dr([p,s]))cards.size<=phones.size?addC(p,s):addP(p,s);
  // --- 신원 ---
  const names=R.sh(DATA.suspects).slice(0,NP),nicks=R.sh(DATA.nicks).slice(0,NP),hats=R.sh(DATA.hats),items=R.sh(DATA.items),co=R.sh(range(6)).slice(0,diff?4:5);
  const nums=new Set();while(nums.size<NP)nums.add(String(R.i(102,989)));const nl=[...nums];
@@ -109,14 +114,12 @@ function attempt(R,n,L,plan){
  for(let s=0;s<=lastP;s++){if(s===T&&g2==='E'){wl2.e.push({t:slotT(s),type:'wear',s});continue}if(R.p(.25)&&s<lastP)continue;wl2.e.push({t:slotT(s),type:'pulse',s,bpm:(g2==='E'&&s>T?bpm+22:bpm)+R.i(-3,3)})}
  if(R.p(.5)){const s=R.i(0,Math.max(0,T-2));wl2.e.push({t:slotT(s),type:'wear',s})}
  for(let s=endS;s<NS;s++)if(s===endS||R.p(.5))wl2.e.push({t:slotT(s),type:'none',s});
- const msgs=['이따가 잠깐 얘기 좀 하시죠.','약속하신 건 언제 지키실 건가요?','오늘 안에 결론을 내야 합니다.','그 일은 비밀로 해 주세요.','왜 제 전화를 피하시죠?','더는 못 기다립니다.'];
- R.sh(P).slice(0,2).forEach((p,i)=>{const s=R.i(0,T-1);wl2.e.push({t:slotT(s),type:'msg',s,p,text:R.sh(msgs)[i]})});
+ const msgs=R.sh(DATA.msgs);R.sh(P).slice(0,2).forEach((p,i)=>{const s=R.i(0,T-1);wl2.e.push({t:slotT(s),type:'msg',s,p,text:msgs[i]})});
  logs.push(wl2);
  // 이벤트를 기록 장치끼리 사슬처럼 공유
  const ref=ev[0],order=R.sh(range(logs.length)),known=[ev[0]];let pool=ev.slice(1);
  if(gl){const gi=logs.findIndex(l=>l.kind===gl);order.splice(order.indexOf(gi),1);order.push(gi)}
  logs.forEach(l=>l.ev=new Set());
- order.forEach((li,i)=>{const l=logs[li];const link=diff===0&&i<2?known[0]:(i===0?known[0]:R.pick(known.slice(-2)));l.ev.add(link);if(pool.length){const x=pool.shift();l.ev.add(x);known.push(x)}});
  // 설정 변경 줄(조작 또는 속임수용)
  let adminLogs=[];
  if(gl)adminLogs.push([logs.find(l=>l.kind===gl),gd]);
@@ -124,16 +127,30 @@ function attempt(R,n,L,plan){
  const offs=new Set([0]);
  for(const l of logs){let o;do{o=(diff?R.i(3,L.off):5*R.i(1,4))*(R.p(.5)?1:-1)}while(offs.has(o));offs.add(o);l.off=o;l.off2=null;l.adm=null}
  if(logs.length>L.bad)for(const l of R.sh(logs).slice(L.bad)){l.off=0;l.ok=true} // 낮은 단계에는 정확하다고 확인된 시계가 섞여 있다
+ // 공통 사건이 아니라 누군가의 자료로만 맞출 수 있는 시계
+ const docL=R.sh(logs.filter(l=>!l.ok&&!adminLogs.some(a=>a[0]===l))).slice(0,L.wit);
+ {const f=order.findIndex(li=>!docL.includes(logs[li]));[order[0],order[f]]=[order[f],order[0]]}
+ order.forEach((li,i)=>{const l=logs[li];const link=diff===0&&i<2?known[0]:(i===0?known[0]:R.pick(known.slice(-2)));if(!docL.includes(l))l.ev.add(link);if(pool.length){const x=pool.shift();l.ev.add(x);known.push(x)}});
  for(const[l,d]of adminLogs){const as=d?R.i(1,Math.min(gu,T)-1):R.i(2,6);if(as<1)return null;const at=base+as*10+9.5;l.adm=at;l.off2=l.off+d;
   const bf=known.filter(e=>e.t<at),af=known.filter(e=>e.t>at);if(!bf.length||!af.length)return null;
   if(![...l.ev].some(e=>e.t<at))l.ev.add(R.pick(bf));if(![...l.ev].some(e=>e.t>at))l.ev.add(R.pick(af))}
  if(diff&&logs.filter(l=>l.ev.has(ref)).length>2)return null;
- for(const l of logs)if(R.p(L.solo)){const s=R.i(0,NS-1);l.e.push({t:slotT(s),type:'solo',s,x:R.i(0,3)})}
- logs.forEach((l,li)=>{for(const e of l.ev)l.e.push({t:e.t,type:'event',k:e.k,s:e.s});if(l.adm!==null)l.e.push({t:l.adm,type:'admin'});
+ for(const l of logs)if(R.p(L.solo)){const s=R.i(0,NS-1);l.e.push({t:slotT(s),type:'solo',s,txt:say1(DATA.solo[l.kind])})}
+ logs.forEach((l,li)=>{for(const e of l.ev)l.e.push({t:e.t,type:'event',k:e.k,s:e.s,txt:say1(DATA.events[e.k][l.kind])});if(l.adm!==null)l.e.push({t:l.adm,type:'admin'});
   l.ev=undefined;l.e.sort((a,b)=>a.t-b.t||(a.type<b.type?-1:a.type>b.type?1:0)||(a.p||0)-(b.p||0)||(a.r||0)-(b.r||0));
   l.e.forEach((e,i)=>{e.id=li+'-'+i;e.shown=Math.floor(e.t)+(l.adm!==null&&e.t>l.adm?l.off2:l.off);if(e.type==='admin')e.shown=Math.floor(e.t)+l.off})});
+ // 자료 단서: 어떤 기록 한 줄의 정확한 시각을 다른 사람이 알고 있다 / 두 시계의 차이를 안다
+ const wit=[],lk=x=>`${DATA.coats[x.coat][0]} 옷에 ${{'맨머리':'머리카락이 없는','긴 머리':'머리가 긴'}[DATA.hats[x.hat]]||josa(DATA.hats[x.hat],'을','를')+' 쓴'} 사람`;
+ for(const l of docL){const li=logs.indexOf(l);
+  if(diff&&wit.length&&R.p(.5)){const o=R.pick(logs.filter(x=>x!==l&&x.adm===null));if(!o)return null;const d=l.off-o.off;if(!d)return null;wit.push({type:'diff',a:li,b:logs.indexOf(o),d,h:'어제 작성한 시계 점검표',txt:`${l.title} 시계는 ${o.title} 시계보다 ${Math.abs(d)}분 ${d>0?'빠르다':'느리다'}.`});continue}
+  const sig=e=>e.type==='frame'?e.r+'/'+e.who.join()+'/'+e.v:e.type==='msg'?e.text:e.r+'/'+e.p;
+  const c=l.e.filter(e=>['card','phone','frame','msg'].includes(e.type)&&e.s!==T&&!(e.type==='frame'&&(e.v===2||!e.who.length||e.who.length>2))&&l.e.filter(x=>x.type===e.type&&sig(x)===sig(e)).length===1);
+  if(!c.length)return null;const e=R.pick(c);e.wit=true;const[h,b]=R.pick(DATA.wit[l.kind]),x=sus[e.p];
+  const it=e.type==='frame'?(e.who.map(p=>lk(sus[p])).join('과 ')+(e.v===1?'과 피해자':'')).replace(/자$/,'자가').replace(/사람$/,'사람이'):e.type==='msg'?e.text:l.kind==='card'?x.card:x.nick;
+  const f=t=>t.replace('{방}을',josa(e.r>=0&&set.rooms[e.r]?set.rooms[e.r][0]:'','을','를')).replace('{방}',e.r>=0&&set.rooms[e.r]?set.rooms[e.r][0]:'').replace('{것}',it).replace('{누구}',x?x.nick:'');
+  wit.push({type:'wit',li,eid:e.id,t:Math.floor(e.t),h:f(h),txt:f(b)})}
  // 손상된 기록
- for(const l of logs){if(l.kind==='watch')continue;const m=R.sh(l.e.filter(e=>['frame','card','phone'].includes(e.type)&&(diff||!e.key)&&!(e.p===K&&(e.s===T||e.s===gu))&&!(e.p===B&&e.s===T&&e.r===M)&&!(e.type==='frame'&&!e.who.length&&!e.v&&!e.key)));m.slice(0,n===5&&l.kind==='cctv'?Math.ceil(L.masks/2):L.masks).forEach(e=>e.mask=true)}
+ for(const l of logs){if(l.kind==='watch')continue;const m=R.sh(l.e.filter(e=>['frame','card','phone'].includes(e.type)&&!e.wit&&(diff||!e.key)&&!(e.p===K&&(e.s===T||e.s===gu))&&!(e.p===B&&e.s===T&&e.r===M)&&!(e.type==='frame'&&!e.who.length&&!e.v&&!e.key)));m.slice(0,n===5&&l.kind==='cctv'?Math.ceil(L.masks/2):L.masks).forEach(e=>e.mask=true)}
  // --- 좌석 배분 ---
  const seatOrder=R.sh(range(n)),seats=range(n).map(()=>({logs:[],docs:[]}));
  logs.forEach((l,i)=>{let s;if(i<n)s=seatOrder[i];else s=seatOrder[1];l.seat=s;seats[s].logs.push(i)});
@@ -143,7 +160,8 @@ function attempt(R,n,L,plan){
  const idd=[];const skip={look:-1,card:-1,nick:-1};if(diff)for(const k in skip)skip[k]=R.i(0,NP-1);
  for(const p of P){for(const k of ['look','card','nick'])if(skip[k]!==p)idd.push({type:'id',k,p,val:k==='look'?lookTxt(sus[p]):sus[p][k],wt:.45})}
  for(const d of R.sh(idd))give(d,holders({look:'cctv',card:'card',nick:'phone'}[d.k]));
- give({type:'ref',k:ref.k,t:ref.t});
+ give({type:'ref',k:ref.k,t:ref.t,txt:say1(DATA.events[ref.k].ref)});
+ for(const w of wit)give(w,w.type==='wit'?[logs[w.li].seat]:[]); // 자기 기록의 단서는 다른 사람이 가진다
  const wi=R.sh(range(weapons.length)),wh=Math.ceil(wi.length/2);give({type:'store',list:wi.slice(0,wh).sort()});give({type:'store',list:wi.slice(wh).sort()});
  give({type:'autopsy',part:0});give({type:'autopsy',part:1,at:300});
  // 방 코드
@@ -156,7 +174,7 @@ function attempt(R,n,L,plan){
   if(p===liar){s=ls;r=vouch&&own.length?X:R.pick(range(8).filter(x=>x!==loc[p][s]&&x!==M&&x!==F));if(vouch)w=K}
   else if(p===K){s=T;r=own.length?X:R.pick(range(8).filter(x=>x!==M&&x!==F))}
   else{s=R.pick(range(NS).filter(s=>s!==T||(p!==B&&p!==B2)));r=loc[p][s];if(R.p(.3)){const m=inn.filter(q=>q!==p&&loc[q][s]===r);if(m.length)w=R.pick(m)}}
-  return{type:'say',p,s,r,w,evk:evAt(s)&&R.p(.6)?evAt(s).k:null}});
+  return{type:'say',p,s,r,w,evk:evAt(s)&&R.p(.6)?evAt(s).k:null}});for(const d of say)if(d.evk)d.said=say1(DATA.events[d.evk].said);
  if(vouch)say[K].r=say[liar].r;
  R.sh(P).forEach((p,i)=>{say[p].at=i>=NP-2?600:0;give(say[p])});
  const motives=R.sh(DATA.motives).slice(0,NP);
@@ -168,7 +186,7 @@ function attempt(R,n,L,plan){
  const qs=['K','T','W','L'];if(n===5)qs.push('Mo');const q=R.sh(qs),qa=range(n).map(i=>[q[i]]);if(n===3)qa[R.i(0,2)].push(q[3]);seats.forEach((s,i)=>s.q=qa[i]);
  const adj=R.pick(['멈춘 시계','어긋난 11분','거짓말하는 시계','두 번째 그림자','사라진 10분','마지막 목격자','닫힌 문','붉은 외투','침묵의 증인','엇갈린 발자국','잃어버린 시간','아무도 없던 방']);
  return{ver:1,n,diff,plan:pk,timeK:L.time,set:{name:set.name,place:set.place,line:set.line},title:set.name+' — '+adj,rooms:set.rooms.map(([name,icon])=>({name,icon})),
-  victim:{name:R.pick(DATA.victims),title:R.pick(set.v)},sus,base,T,K,M,F,X,B,B2,T2,W,weapons,liar,vouch,motives,wound:wt.w,residue:wt.r,logs,seats,ev,ref,codes,loc,vl,say,cams,doors,G:{l:gl,u:gu,d:gd},own,stl,
+  victim:{name:R.pick(DATA.victims),title:R.pick(set.v)},sus,base,T,K,M,F,X,B,B2,T2,W,weapons,liar,vouch,motives,wound:wt.w,residue:wt.r,logs,seats,ev,ref,wit,codes,loc,vl,say,cams,doors,G:{l:gl,u:gu,d:gd},own,stl,
   lieWhy:R.pick(vouch?DATA.lieVouch:DATA.lies),look:lookTxt,P};
 }
 
@@ -177,7 +195,11 @@ function solveCase(c){
  const bad=m=>({ok:false,why:m});const known={[c.ref.k]:c.ref.t},segs=[];
  c.logs.forEach((l,li)=>{const a=l.e.findIndex(e=>e.type==='admin');(a<0?[l.e]:[l.e.slice(0,a),l.e.slice(a+1)]).forEach(es=>segs.push({li,es,off:null}))});
  // 1. 시계 맞추기
- for(let ch=true;ch;){ch=false;for(const g of segs)if(g.off===null){const e=g.es.find(e=>e.type==='event'&&known[e.k]!==undefined);if(e){g.off=e.shown-known[e.k];ch=true;for(const x of g.es)if(x.type==='event'){const t=x.shown-g.off;if(known[x.k]!==undefined&&known[x.k]!==t)return bad('이벤트 모순');known[x.k]=t}}}}
+ const docs=c.seats.flatMap(s=>s.docs),one=li=>{const g=segs.filter(g=>g.li===li);return g.length===1&&g[0].off!==null?g[0].off:null};
+ const guess=g=>{const e=g.es.find(e=>e.type==='event'&&known[e.k]!==undefined);if(e)return e.shown-known[e.k];
+  for(const d of docs){if(d.type==='wit'&&d.li===g.li){const x=g.es.find(e=>e.id===d.eid);if(x)return x.shown-d.t}
+   if(d.type==='diff'){if(d.a===g.li&&one(d.b)!==null)return one(d.b)+d.d;if(d.b===g.li&&one(d.a)!==null)return one(d.a)-d.d}}return null};
+ for(let ch=true;ch;){ch=false;for(const g of segs)if(g.off===null){const o=guess(g);if(o===null)continue;g.off=o;ch=true;for(const x of g.es)if(x.type==='event'){const t=x.shown-g.off;if(known[x.k]!==undefined&&known[x.k]!==t)return bad('이벤트 모순');known[x.k]=t}}}
  if(segs.some(g=>g.off===null))return bad('맞출 수 없는 시계');
  const E=[];for(const g of segs)for(const e of g.es){const t=e.shown-g.off;E.push({...e,t,s:Math.floor((t-c.base)/10)})}
  // 2. 범행 시각
@@ -205,7 +227,7 @@ function solveCase(c){
 
 function report(c){
  const n=p=>c.sus[p].name,r=i=>c.rooms[i].name,sl=s=>hhmm(c.base+s*10)+'대',g2=c.plan.find(x=>x==='E'||x==='F'),o=[];
- o.push(['🕰️ 시계 맞추기',`기준은 ${DATA.events[c.ref.k].name} ${hhmm(c.ref.t)}. `+c.logs.map(l=>`${l.title} ${l.off2!==null&&l.off2!==l.off?`${offTxt(l.off)}, 설정 변경 뒤에는 ${offTxt(l.off2)}`:offTxt(l.off)}`).join(' / ')]);
+ o.push(['🕰️ 시계 맞추기',`기준은 ${DATA.events[c.ref.k].name} ${hhmm(c.ref.t)}${c.wit.map(w=>`, ‘${w.h}’`).join('')}. `+c.logs.map(l=>`${l.title} ${l.off2!==null&&l.off2!==l.off?`${offTxt(l.off)}, 설정 변경 뒤에는 ${offTxt(l.off2)}`:offTxt(l.off)}`).join(' / ')]);
  if(g2==='E')o.push(['⌚ 가짜 사망 시각',`스마트워치에는 ${sl(c.T+1)}까지 심장 박동이 남았지만, ${sl(c.T+1)} ${r(c.M)} 영상에 피해자가 이미 쓰러져 있었다. 범인이 시계를 대신 차고 있던 것. 진짜 범행은 ${r(c.M)}에서 큰 소리가 난 ${sl(c.T)}다.`]);
  else o.push(['⌚ 범행 시각',`마지막 심장 박동과 ‘반응 없음’ 사이에, ${r(c.M)}에서 ‘쿵’ 소리가 난 ${sl(c.T)}.`]);
  if(g2==='F')o.push(['🚪 옮겨진 시신',`시신은 ${r(c.F)}에서 발견됐지만 범행 시각 ${r(c.F)} 영상에는 ${n(c.B2)}만 있고 시신은 없었다. 진짜 현장은 소리가 난 ${r(c.M)}다.`]);

@@ -1,12 +1,12 @@
 /* 방장 기기가 진행 상태(S)를 관리하고, 나머지 기기는 명령만 보냅니다. */
-const PFX='tls1-',VER=5; // VER: 기기끼리 같은 판의 게임인지 확인. 규칙이나 생성기를 바꾸면 올릴 것
+const PFX='tls1-',VER=6; // VER: 기기끼리 같은 판의 게임인지 확인. 규칙이나 생성기를 바꾸면 올릴 것
 const LS={g(k,d){try{const v=localStorage.getItem('tls-'+k);return v===null?d:JSON.parse(v)}catch(_){return d}},s(k,v){try{localStorage.setItem('tls-'+k,JSON.stringify(v))}catch(_){}},d(k){try{localStorage.removeItem('tls-'+k)}catch(_){}}};
 const NET={mode:'',peer:null,conn:null,conns:new Map(),code:'',me:-1,rx:0,down:false,gen:0};
 let S=null,RXAT=0; // S: 공유 상태, RXAT: S.el을 받은 내 기기 시각
 const TOKEN=(()=>{let t=null;try{t=sessionStorage.getItem('tls-tok')}catch(_){}if(!t)t=LS.g('tok',null);if(!t)t=Math.random().toString(36).slice(2)+Date.now().toString(36);LS.s('tok',t);try{sessionStorage.setItem('tls-tok',t)}catch(_){}return t})();
 function popt(){const q=new URLSearchParams(location.search),o={debug:0};if(q.get('peerhost')){o.host=q.get('peerhost');o.port=+(q.get('peerport')||9000);o.path='/';o.secure=false}return o}
 
-const BASEMIN=[30,35,40],TM=[1.5,1,.75,0],TMN=['여유','기본','긴박','무제한'],DN=['쉬움','보통','어려움','무한 수사'],FLV=[1,4,8];
+const BASEMIN=[35,40,45],TM=[1.5,1,.75,0],TMN=['여유','기본','긴박','무제한'],DN=['쉬움','보통','어려움','무한 수사'],FLV=[1,4,8];
 /* 대기실 '사건 설정'. [값, 표시] 목록에 있는 값만 허용한다. d는 기본값 */
 const CFG={
  rl:{n:'자료 공개 시간',d:1,o:[[0,'처음부터'],[.5,'빠르게'],[1,'기본'],[1.5,'늦게']]},
@@ -43,7 +43,7 @@ function apply(seat,m){
  case'restore':if(!play||S.pause)return;{const k=m.id,li=+k.split('-')[0],c=theCase();if(S.res[k]||c.logs[li].seat!==seat)return;S.res[k]=1;S.spent+=S.cf.rc*60000;S.stat[seat].r++;feed(seat,'손상된 기록을 복원했습니다',-S.cf.rc)}break;
  case'clock':if(!play||S.pause)return;{const c=theCase();if(S.app[m.li]||c.logs[m.li].seat!==seat)return;S.app[m.li]=1;S.spent+=S.cf.cc*60000;S.stat[seat].r+=2;feed(seat,c.logs[m.li].title+' 시계를 감정했습니다',-S.cf.cc)}break;
  case'mark':if(!play)return;for(const x of m.l){if(x.r===null)delete S.board[x.id];else{const n=String(x.n||'').trim().slice(0,40);if(x.k==='memo'&&!n)continue;if(!S.board[x.id])S.stat[seat].b++;S.board[x.id]={s:x.s,p:x.p,r:x.r,k:x.k,by:seat,...(n?{n}:{})}}}break;
- case'cross':if(!play)return;S.cross[m.k]=((S.cross[m.k]||0)+1)%3;break;
+ case'cross':if(!play)return;S.cross[m.k]=((S.cross[m.k]||0)+1)%2;break;
  case'ans':if(!play)return;{const nq=theCase().seats[seat].q.length;if(m.a){if(m.a.length!==nq||m.a.some(x=>typeof x!=='number'))return;S.ans[seat]=m.a}else delete S.ans[seat];
   if(Object.keys(S.ans).length===S.n){S.phase='verdict';S.run=false;const c=theCase();let ok=0,tot=0;S.bad=[];c.seats.forEach((s,i)=>s.q.forEach((q,j)=>{tot++;if(S.ans[i][j]===answerOf(c,q))ok++;else if(S.cf.rv)S.bad.push(q)}));S.ok=ok;S.tot=tot;S.tries--;S.vid=(S.vid||0)+1;
    const win=ok===tot;if(!win)S.wrong++;if(win)S.left=Math.max(0,remain());S.out=win?'win':S.tries?'retry':'lose';clearTimeout(apply.to);apply.to=setTimeout(afterVerdict,verdictMs())}}break;
